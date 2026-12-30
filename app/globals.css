@@ -1,0 +1,67 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@theme inline {
+  --font-sans: var(--font-plus-jakarta), "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-body: var(--font-dm-sans), "DM Sans", system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), "JetBrains Mono", monospace;
+  --color-jira-blue: #0c66e4;
+  --color-jira-blue-hover: #0055cc;
+  --color-jira-blue-subtle: #e9f2ff;
+  --color-jira-ink: #172b4d;
+  --color-jira-subtle: #44546f;
+  --color-jira-muted: #626f86;
+  --color-jira-sidebar: #f7f8f9;
+  --color-jira-column: #f1f2f4;
+  --color-jira-border: #e2e5e9;
+  --color-jira-divider: #ebecf0;
+}
+
+:root {
+  color-scheme: light;
+}
+
+html,
+body {
+  background-color: #ffffff;
+  color: #172b4d;
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+h1,
+h2,
+h3,
+h4,
+button,
+nav {
+  font-family: var(--font-sans);
+}
+
+/* Custom subtle scrollbars for Kanban columns and horizontal track */
+.board-scroll::-webkit-scrollbar {
+  height: 8px;
+  width: 8px;
+}
+.board-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.board-scroll::-webkit-scrollbar-thumb {
+  background: #cfd5dc;
+  border-radius: 999px;
+}
+.board-scroll::-webkit-scrollbar-thumb:hover {
+  background: #b3bcc7;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

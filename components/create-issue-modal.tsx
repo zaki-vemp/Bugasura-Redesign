@@ -1,0 +1,299 @@
+'use client';
+
+import { useState, type FormEvent } from 'react';
+import { X } from 'lucide-react';
+import {
+  formatIssueTypeLabel,
+  formatSeverityLabel,
+  ISSUE_SEVERITIES,
+  ISSUE_TYPES,
+  validateIssueInput,
+} from '@/lib/bugasura-utils';
+import type { BugasuraSprint, BugasuraStatus } from '@/lib/types';
+import { InlineErrorBanner } from './issue-icons';
+
+interface CreateIssueModalProps {
+  statuses: BugasuraStatus[];
+  sprints: BugasuraSprint[];
+  defaultStatus?: string;
+  defaultSprintId?: number;
+  onClose: () => void;
+  onSubmit: (payload: {
+    summary: string;
+    description: string;
+    status: string;
+    severity: string;
+    issue_type: string;
+    sprint_id: number;
+    tags: string;
+    browser_name?: string;
+    os_name?: string;
+    device_name?: string;
+  }) => Promise<string | null>;
+}
+
+export function CreateIssueModal({
+  statuses,
+  sprints,
+  defaultStatus,
+  defaultSprintId,
+  onClose,
+  onSubmit,
+}: CreateIssueModalProps) {
+  const [summary, setSummary] = useState('');
+  const [description, setDescription] = useState('');
+  const [status, setStatus] = useState(defaultStatus || statuses[0]?.name || 'New');
+  const [severity, setSeverity] = useState('MEDIUM');
+  const [issueType, setIssueType] = useState('BUG');
+  const [sprintId, setSprintId] = useState<number>(
+    defaultSprintId ||
+      sprints.find((s) => s.sprint_status === 'IN PROGRESS')?.sprint_id ||
+      sprints[0]?.sprint_id ||
+      0
+  );
+  const [tags, setTags] = useState('');
+  const [browserName, setBrowserName] = useState('');
+  const [osName, setOsName] = useState('');
+  const [deviceName, setDeviceName] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!sprintId) {
+      setError('Create or select a sprint before adding an issue.');
+      return;
+    }
+    const validationErr = validateIssueInput({
+      summary,
+      tags,
+      severity,
+      issueType,
+    });
+    if (validationErr) {
+      setError(validationErr);
+      return;
+    }
+
+    setSaving(true);
+    setError(null);
+    const err = await onSubmit({
+      summary: summary.trim(),
+      description: description.trim(),
+      status,
+      severity,
+      issue_type: issueType,
+      sprint_id: sprintId,
+      tags: tags.trim(),
+      browser_name: browserName.trim() || undefined,
+      os_name: osName.trim() || undefined,
+      device_name: deviceName.trim() || undefined,
+    });
+    setSaving(false);
+    if (err) {
+      setError(err);
+    } else {
+      onClose();
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#091E42]/45 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="create-issue-title"
+    >
+      <div className="flex max-h-[90vh] w-full max-w-xl flex-col rounded-lg border border-[#E2E5E9] bg-white shadow-xl">
+        <div className="flex items-center justify-between border-b border-[#EBECF0] px-5 py-4 shrink-0">
+          <h2 id="create-issue-title" className="text-base font-bold text-[#172B4D]">
+            Create issue
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close create issue dialog"
+            className="rounded p-1 text-[#626F86] hover:bg-[#F1F2F4] cursor-pointer"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="board-scroll flex-1 overflow-y-auto p-5 space-y-4">
+          {error ? <InlineErrorBanner message={error} onDismiss={() => setError(null)} /> : null}
+
+          <div>
+            <label htmlFor="new-issue-summary" className="block text-xs font-semibold text-[#44546F] mb-1">
+              Summary
+            </label>
+            <input
+              id="new-issue-summary"
+              type="text"
+              autoFocus
+              required
+              value={summary}
+              onChange={(e) => setSummary(e.target.value)}
+              placeholder="Short, clear title for the bug or task"
+              className="w-full rounded-md border border-[#CFD5DC] px-3 py-2 text-sm text-[#172B4D] placeholder:text-[#8590A2] focus:border-[#0C66E4] focus:outline-none focus:ring-2 focus:ring-[#0C66E4]/20"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="new-issue-desc" className="block text-xs font-semibold text-[#44546F] mb-1">
+              Description
+            </label>
+            <textarea
+              id="new-issue-desc"
+              rows={4}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Steps to reproduce, expected vs. actual result..."
+              className="w-full rounded-md border border-[#CFD5DC] px-3 py-2 text-sm text-[#172B4D] placeholder:text-[#8590A2] focus:border-[#0C66E4] focus:outline-none focus:ring-2 focus:ring-[#0C66E4]/20"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div>
+              <label htmlFor="new-issue-type" className="block text-xs font-semibold text-[#44546F] mb-1">
+                Issue type
+              </label>
+              <select
+                id="new-issue-type"
+                value={issueType}
+                onChange={(e) => setIssueType(e.target.value)}
+                className="w-full rounded-md border border-[#CFD5DC] bg-white px-3 py-2 text-sm text-[#172B4D] focus:border-[#0C66E4] focus:outline-none"
+              >
+                {ISSUE_TYPES.map((t) => (
+                  <option key={t} value={t}>
+                    {formatIssueTypeLabel(t)}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="new-issue-severity" className="block text-xs font-semibold text-[#44546F] mb-1">
+                Severity
+              </label>
+              <select
+                id="new-issue-severity"
+                value={severity}
+                onChange={(e) => setSeverity(e.target.value)}
+                className="w-full rounded-md border border-[#CFD5DC] bg-white px-3 py-2 text-sm text-[#172B4D] focus:border-[#0C66E4] focus:outline-none"
+              >
+                {ISSUE_SEVERITIES.map((s) => (
+                  <option key={s} value={s}>
+                    {formatSeverityLabel(s)}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="new-issue-status" className="block text-xs font-semibold text-[#44546F] mb-1">
+                Status
+              </label>
+              <select
+                id="new-issue-status"
+                value={status}
+                onChange={(e) => setStatus(e.target.value)}
+                className="w-full rounded-md border border-[#CFD5DC] bg-white px-3 py-2 text-sm text-[#172B4D] focus:border-[#0C66E4] focus:outline-none"
+              >
+                {statuses.map((s) => (
+                  <option key={s.name} value={s.name}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="new-issue-sprint" className="block text-xs font-semibold text-[#44546F] mb-1">
+                Sprint
+              </label>
+              <select
+                id="new-issue-sprint"
+                value={sprintId || ''}
+                onChange={(e) => setSprintId(Number(e.target.value))}
+                className="w-full rounded-md border border-[#CFD5DC] bg-white px-3 py-2 text-sm text-[#172B4D] focus:border-[#0C66E4] focus:outline-none"
+              >
+                {sprints.length === 0 ? (
+                  <option value="">No sprints available</option>
+                ) : (
+                  sprints.map((s) => (
+                    <option key={s.sprint_id} value={s.sprint_id}>
+                      {s.sprint_name}
+                    </option>
+                  ))
+                )}
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor="new-issue-tags" className="block text-xs font-semibold text-[#44546F] mb-1">
+              Tags (comma-separated, up to 5)
+            </label>
+            <input
+              id="new-issue-tags"
+              type="text"
+              value={tags}
+              onChange={(e) => setTags(e.target.value)}
+              placeholder="e.g. Checkout, UI, Safari"
+              className="w-full rounded-md border border-[#CFD5DC] px-3 py-2 text-sm text-[#172B4D] placeholder:text-[#8590A2] focus:border-[#0C66E4] focus:outline-none"
+            />
+          </div>
+
+          <details className="rounded-md border border-[#EBECF0] px-3.5 py-2.5">
+            <summary className="text-xs font-semibold text-[#44546F] cursor-pointer">
+              Environment details (optional)
+            </summary>
+            <div className="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <input
+                type="text"
+                aria-label="Device name"
+                value={deviceName}
+                onChange={(e) => setDeviceName(e.target.value)}
+                placeholder="Device (e.g. MacBook Pro)"
+                className="rounded-md border border-[#CFD5DC] px-2.5 py-1.5 text-xs text-[#172B4D]"
+              />
+              <input
+                type="text"
+                aria-label="Operating system"
+                value={osName}
+                onChange={(e) => setOsName(e.target.value)}
+                placeholder="OS (e.g. macOS 15)"
+                className="rounded-md border border-[#CFD5DC] px-2.5 py-1.5 text-xs text-[#172B4D]"
+              />
+              <input
+                type="text"
+                aria-label="Browser name"
+                value={browserName}
+                onChange={(e) => setBrowserName(e.target.value)}
+                placeholder="Browser (e.g. Chrome)"
+                className="rounded-md border border-[#CFD5DC] px-2.5 py-1.5 text-xs text-[#172B4D]"
+              />
+            </div>
+          </details>
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-[#EBECF0]">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-md px-3.5 py-2 text-sm font-medium text-[#44546F] hover:bg-[#F1F2F4] cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="rounded-md bg-[#0C66E4] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0055CC] disabled:opacity-50 cursor-pointer"
+            >
+              {saving ? 'Creating...' : 'Create issue'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

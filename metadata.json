@@ -1,0 +1,6 @@
+{
+  "name": "Bugasura Board",
+  "description": "A clean, Jira-inspired workspace for managing Bugasura issues, sprints, requirements, and comments via the Bugasura REST API.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
