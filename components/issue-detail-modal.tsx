@@ -5,8 +5,6 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
-  ExternalLink,
-  Paperclip,
   Pencil,
   Trash2,
   X,
@@ -20,7 +18,6 @@ import {
   isSystemComment,
   ISSUE_SEVERITIES,
   ISSUE_TYPES,
-  sanitizeExternalUrl,
   stripHtmlSafely,
 } from '@/lib/bugasura-utils';
 import type {
@@ -31,6 +28,7 @@ import type {
   BugasuraStatus,
   BugasuraUser,
 } from '@/lib/types';
+import { AttachmentGallery } from './attachment-gallery';
 import { AvatarCircle, InlineErrorBanner, IssueTypeIcon } from './issue-icons';
 import { SafeRichText } from './safe-rich-text';
 
@@ -352,49 +350,10 @@ export function IssueDetailModal({
             </div>
 
             {/* Attachments */}
-            {attachments.length > 0 ? (
-              <div>
-                <h3 className="text-xs font-bold text-[#44546F] mb-2">
-                  Attachments ({attachments.length})
-                </h3>
-                <ul className="divide-y divide-[#EBECF0] rounded-md border border-[#E2E5E9]">
-                  {attachments.map((att) => {
-                    const safeHref = sanitizeExternalUrl(att.url);
-                    return (
-                      <li
-                        key={att.name}
-                        className="flex items-center justify-between gap-3 px-3 py-2 text-xs"
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <Paperclip className="h-3.5 w-3.5 text-[#626F86] shrink-0" aria-hidden="true" />
-                          {safeHref ? (
-                            <a
-                              href={safeHref}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 truncate font-medium text-[#0C66E4] hover:underline"
-                            >
-                              <span className="truncate">{att.name}</span>
-                              <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
-                            </a>
-                          ) : (
-                            <span className="truncate font-medium text-[#172B4D]">{att.name}</span>
-                          )}
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => onDeleteAttachment(issue.issue_key, att.name)}
-                          aria-label={`Delete attachment ${att.name}`}
-                          className="rounded p-1 text-[#626F86] hover:bg-[#FFECEB] hover:text-[#AE2A19] cursor-pointer"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            ) : null}
+            <AttachmentGallery
+              attachments={attachments}
+              onDelete={(fileName) => onDeleteAttachment(issue.issue_key, fileName)}
+            />
 
             {/* Comments */}
             <div className="pt-2 border-t border-[#EBECF0]">

@@ -1,7 +1,7 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
-import { X } from 'lucide-react';
+import { useMemo, useState, type FormEvent } from 'react';
+import { Check, X } from 'lucide-react';
 import {
   formatIssueTypeLabel,
   formatSeverityLabel,
@@ -9,12 +9,14 @@ import {
   ISSUE_TYPES,
   validateIssueInput,
 } from '@/lib/bugasura-utils';
-import type { BugasuraSprint, BugasuraStatus } from '@/lib/types';
-import { InlineErrorBanner } from './issue-icons';
+import type { BugasuraSprint, BugasuraStatus, BugasuraUser } from '@/lib/types';
+import { AvatarCircle, InlineErrorBanner } from './issue-icons';
 
 interface CreateIssueModalProps {
   statuses: BugasuraStatus[];
   sprints: BugasuraSprint[];
+  members: BugasuraUser[];
+  currentUser?: BugasuraUser | null;
   defaultStatus?: string;
   defaultSprintId?: number;
   onClose: () => void;
@@ -26,6 +28,7 @@ interface CreateIssueModalProps {
     issue_type: string;
     sprint_id: number;
     tags: string;
+    assignee_ids?: number[];
     browser_name?: string;
     os_name?: string;
     device_name?: string;
@@ -35,6 +38,8 @@ interface CreateIssueModalProps {
 export function CreateIssueModal({
   statuses,
   sprints,
+  members,
+  currentUser,
   defaultStatus,
   defaultSprintId,
   onClose,
@@ -52,11 +57,49 @@ export function CreateIssueModal({
       0
   );
   const [tags, setTags] = useState('');
+  const [assigneeIds, setAssigneeIds] = useState<number[]>([]);
+  const [assigneeQuery, setAssigneeQuery] = useState('');
   const [browserName, setBrowserName] = useState('');
   const [osName, setOsName] = useState('');
   const [deviceName, setDeviceName] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  const selfMember = useMemo(() => {
+    if (!currentUser) return null;
+    const email = (currentUser.email_id || '').trim().toLowerCase();
+    return (
+      members.find((m) => Number(m.user_id) === Number(currentUser.user_id)) ||
+      (email
+        ? members.find((m) => (m.email_id || '').trim().toLowerCase() === email)
+        : null) ||
+      null
+    );
+  }, [currentUser, members]);
+
+  const toggleAssignee = (userId: number) => {
+    const id = Number(userId);
+    setAssigneeIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const selectedSet = useMemo(() => new Set(assigneeIds), [assigneeIds]);
+
+  const filteredMembers = useMemo(() => {
+    const q = assigneeQuery.trim().toLowerCase();
+    return [...members]
+      .filter((member) => {
+        if (!q) return true;
+        return `${member.name || ''} ${member.email_id || ''}`.toLowerCase().includes(q);
+      })
+      .sort((a, b) => {
+        const aOn = selectedSet.has(Number(a.user_id)) ? 0 : 1;
+        const bOn = selectedSet.has(Number(b.user_id)) ? 0 : 1;
+        if (aOn !== bOn) return aOn - bOn;
+        return (a.name || a.email_id || '').localeCompare(b.name || b.email_id || '');
+      });
+  }, [members, assigneeQuery, selectedSet]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -85,6 +128,7 @@ export function CreateIssueModal({
       issue_type: issueType,
       sprint_id: sprintId,
       tags: tags.trim(),
+      assignee_ids: assigneeIds,
       browser_name: browserName.trim() || undefined,
       os_name: osName.trim() || undefined,
       device_name: deviceName.trim() || undefined,
@@ -228,6 +272,89 @@ export function CreateIssueModal({
                 )}
               </select>
             </div>
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <span className="text-xs font-semibold text-[#44546F]">
+                Assignees ({assigneeIds.length})
+              </span>
+              <div className="flex items-center gap-2.5 text-xs">
+                {selfMember && !selectedSet.has(Number(selfMember.user_id)) ? (
+                  <button
+                    type="button"
+                    onClick={() => toggleAssignee(selfMember.user_id)}
+                    className="font-medium text-[#0C66E4] hover:underline cursor-pointer"
+                  >
+                    Assign to me
+                  </button>
+                ) : null}
+                {assigneeIds.length > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => setAssigneeIds([])}
+                    className="font-medium text-[#626F86] hover:text-[#172B4D] hover:underline cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                ) : null}
+              </div>
+            </div>
+
+            {members.length === 0 ? (
+              <p className="rounded-md border border-[#EBECF0] bg-[#FAFBFC] px-3 py-2 text-xs text-[#626F86]">
+                No project members loaded. You can assign members after creating the issue.
+              </p>
+            ) : (
+              <div className="rounded-md border border-[#CFD5DC] bg-[#FAFBFC] p-2">
+                {members.length > 6 ? (
+                  <input
+                    type="search"
+                    value={assigneeQuery}
+                    onChange={(e) => setAssigneeQuery(e.target.value)}
+                    placeholder="Find member..."
+                    aria-label="Search assignees"
+                    className="mb-2 w-full rounded-md border border-[#DFE1E6] bg-white px-2.5 py-1.5 text-xs text-[#172B4D] placeholder:text-[#8590A2] focus:border-[#0C66E4] focus:outline-none"
+                  />
+                ) : null}
+                <div
+                  role="group"
+                  aria-label="Select assignees"
+                  className="grid grid-cols-1 sm:grid-cols-2 gap-1 max-h-40 overflow-y-auto"
+                >
+                  {filteredMembers.length === 0 ? (
+                    <p className="col-span-full px-2 py-1.5 text-xs text-[#626F86]">
+                      No matching members found.
+                    </p>
+                  ) : (
+                    filteredMembers.map((member) => {
+                      const isSelected = selectedSet.has(Number(member.user_id));
+                      return (
+                        <button
+                          key={member.user_id}
+                          type="button"
+                          onClick={() => toggleAssignee(member.user_id)}
+                          aria-pressed={isSelected}
+                          className={`flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors cursor-pointer ${
+                            isSelected
+                              ? 'bg-[#E9F2FF] text-[#09326C] font-medium'
+                              : 'text-[#44546F] hover:bg-[#EBECF0]'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2 min-w-0">
+                            <AvatarCircle name={member.name} email={member.email_id} size="xs" />
+                            <span className="truncate">{member.name || member.email_id}</span>
+                          </span>
+                          {isSelected ? (
+                            <Check className="h-3.5 w-3.5 text-[#0C66E4] shrink-0" aria-hidden="true" />
+                          ) : null}
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            )}
           </div>
 
           <div>

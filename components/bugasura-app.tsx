@@ -335,6 +335,26 @@ export function BugasuraApp() {
     }
   };
 
+  const handleOAuthConnected = useCallback(async () => {
+    setConnecting(true);
+    setAuthError(null);
+    try {
+      const result = await sessionQuery.refetch();
+      const data = result.data;
+      if (data?.authenticated && data.user) {
+        setUserOverride(data.user);
+        setModeOverride('live');
+        dispatch({ type: 'RESET_WORKSPACE' });
+      } else {
+        setAuthError('Could not confirm your Bugasura session. Please try again.');
+      }
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Unable to confirm sign-in.');
+    } finally {
+      setConnecting(false);
+    }
+  }, [sessionQuery]);
+
   const handleDisconnect = async () => {
     wsClient.disconnect();
     if (mode === 'live') {
@@ -444,6 +464,7 @@ export function BugasuraApp() {
     return (
       <ConnectScreen
         onConnect={handleConnect}
+        onOAuthConnected={handleOAuthConnected}
         onStartSample={enterSampleMode}
         connecting={connecting}
         error={authError}
@@ -600,6 +621,8 @@ export function BugasuraApp() {
         <CreateIssueModal
           statuses={statuses}
           sprints={sprints}
+          members={members}
+          currentUser={currentUser}
           defaultStatus={ui.createIssueDefaults.status}
           defaultSprintId={ui.filters.sprintId !== 'all' ? ui.filters.sprintId : undefined}
           onClose={() => dispatch({ type: 'SET_CREATE_ISSUE', open: false })}

@@ -310,6 +310,65 @@ export function sanitizeExternalUrl(raw?: string | null): string | null {
   }
 }
 
+export type AttachmentMediaKind = 'image' | 'video' | 'file';
+
+const IMAGE_EXTENSIONS = new Set([
+  'png',
+  'jpg',
+  'jpeg',
+  'gif',
+  'webp',
+  'bmp',
+  'avif',
+  'svg',
+]);
+
+const VIDEO_EXTENSIONS = new Set([
+  'mp4',
+  'webm',
+  'mov',
+  'm4v',
+  'ogv',
+  'ogg',
+]);
+
+function extractExtension(value?: string | null): string | null {
+  if (!value) return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  let candidate = trimmed;
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      candidate = new URL(trimmed).pathname;
+    } catch {
+      candidate = trimmed.split(/[?#]/)[0] || '';
+    }
+  } else {
+    candidate = trimmed.split(/[?#]/)[0] || '';
+  }
+  const lastSegment = candidate.split('/').pop() || '';
+  const dotIdx = lastSegment.lastIndexOf('.');
+  if (dotIdx <= 0 || dotIdx === lastSegment.length - 1) return null;
+  return lastSegment.slice(dotIdx + 1).toLowerCase();
+}
+
+/**
+ * Classifies an attachment as an inline image, playable video, or generic file
+ * by checking the attachment name first and then the URL pathname.
+ */
+export function getAttachmentMediaKind(att: {
+  name?: string | null;
+  url?: string | null;
+}): AttachmentMediaKind {
+  const candidates = [extractExtension(att.name), extractExtension(att.url)];
+  for (const ext of candidates) {
+    if (!ext) continue;
+    if (IMAGE_EXTENSIONS.has(ext)) return 'image';
+    if (VIDEO_EXTENSIONS.has(ext)) return 'video';
+  }
+  return 'file';
+}
+
 export function parseTags(tags?: string | null): string[] {
   if (!tags) return [];
   return tags

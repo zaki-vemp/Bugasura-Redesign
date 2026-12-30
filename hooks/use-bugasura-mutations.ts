@@ -62,45 +62,80 @@ export function useBugasuraMutations(ctx: MutationContext) {
       issue_type: string;
       sprint_id: number;
       tags: string;
+      assignee_ids?: number[];
       browser_name?: string;
       os_name?: string;
       device_name?: string;
     }) => {
+      const { assignee_ids = [], ...issueFields } = payload;
+      const uniqueAssigneeIds = Array.from(
+        new Set(assignee_ids.map((id) => Number(id)).filter((id) => Number.isFinite(id) && id > 0))
+      );
+      const selectedUsers = ctx.members.filter((m) =>
+        uniqueAssigneeIds.includes(Number(m.user_id))
+      );
+
       if (ctx.mode === 'sample') {
         const cached = queryClient.getQueryData<ProjectData>(projectKey);
         const existingIssues = cached?.issues || [];
         const nextKey = Math.max(6000, ...existingIssues.map((i) => i.issue_key)) + 1;
         const prefix =
           ctx.projects.find((p) => p.project_id === ctx.projectId)?.issue_prefix || 'CHK';
-        const sprint = ctx.sprints.find((s) => s.sprint_id === payload.sprint_id);
+        const sprint = ctx.sprints.find((s) => s.sprint_id === issueFields.sprint_id);
         const created: BugasuraIssue = {
           issue_key: nextKey,
           issue_id: `${prefix}-${nextKey - 5860}`,
-          summary: payload.summary,
-          description: payload.description,
-          status: payload.status,
-          severity: payload.severity,
-          issue_type: payload.issue_type,
-          tags: payload.tags,
-          sprint_id: payload.sprint_id,
+          summary: issueFields.summary,
+          description: issueFields.description,
+          status: issueFields.status,
+          severity: issueFields.severity,
+          issue_type: issueFields.issue_type,
+          tags: issueFields.tags,
+          sprint_id: issueFields.sprint_id,
           sprint_name: sprint?.sprint_name,
           project_id: ctx.projectId || 2001,
-          browser_name: payload.browser_name,
-          os_name: payload.os_name,
-          device_name: payload.device_name,
+          browser_name: issueFields.browser_name,
+          os_name: issueFields.os_name,
+          device_name: issueFields.device_name,
           creator_name: ctx.currentUser?.name || 'Maya Patel',
           created_date: nowSqlTimestamp(),
           last_modified_date: nowSqlTimestamp(),
-          assignees: [],
+          assignees: selectedUsers,
         };
         queryClient.setQueryData<ProjectData>(projectKey, (prev) =>
           upsertIssueInProjectCache(prev, created)
         );
-        return { issue: created, sample: true };
+        queryClient.setQueryData<BugasuraUser[]>(
+          queryKeys.issueAssignees('sample', ctx.teamId, created.issue_key),
+          selectedUsers
+        );
+        return { issue: created, sample: true, assignedUsers: selectedUsers, assignWarning: null };
       }
+
       if (!ctx.teamId) throw new Error('No active team selected.');
-      const res = await bugasuraClient.createIssue({ ...payload, team_id: ctx.teamId });
-      return { issue: res.issue, sample: false };
+      const res = await bugasuraClient.createIssue({ ...issueFields, team_id: ctx.teamId });
+      let assignWarning: string | null = null;
+      let assignedUsers: BugasuraUser[] = [];
+
+      if (res.issue?.issue_key && uniqueAssigneeIds.length > 0) {
+        try {
+          await bugasuraClient.addAssignee(ctx.teamId, res.issue.issue_key, uniqueAssigneeIds);
+          assignedUsers = selectedUsers;
+        } catch (err) {
+          assignWarning = `Issue created, but assigning members failed: ${getErrorMessage(err, 'Unknown error.')}`;
+        }
+      }
+
+      const issueWithAssignees = res.issue
+        ? { ...res.issue, assignees: assignedUsers }
+        : undefined;
+
+      return {
+        issue: issueWithAssignees,
+        sample: false,
+        assignedUsers,
+        assignWarning,
+      };
     },
     onSuccess: (res) => {
       if (res.sample && res.issue) {
@@ -111,9 +146,22 @@ export function useBugasuraMutations(ctx: MutationContext) {
         queryClient.setQueryData<ProjectData>(projectKey, (prev) =>
           upsertIssueInProjectCache(prev, res.issue!)
         );
+        if (res.assignedUsers.length > 0 && res.issue.issue_key) {
+          queryClient.setQueryData<BugasuraUser[]>(
+            queryKeys.issueAssignees('live', ctx.teamId, res.issue.issue_key),
+            res.assignedUsers
+          );
+          void queryClient.invalidateQueries({
+            queryKey: queryKeys.issueAssignees('live', ctx.teamId, res.issue.issue_key),
+          });
+        }
       }
       void queryClient.invalidateQueries({ queryKey: projectKey });
-      ctx.showToast('Issue created in Bugasura');
+      if (res.assignWarning) {
+        ctx.setGlobalError(res.assignWarning);
+      } else {
+        ctx.showToast('Issue created in Bugasura');
+      }
     },
   });
 

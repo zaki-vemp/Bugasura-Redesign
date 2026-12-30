@@ -5,6 +5,7 @@ import {
   DEFAULT_STATUSES,
   filterAndSortIssues,
   formatAssigneeSummary,
+  getAttachmentMediaKind,
   getInitials,
   hasHtmlMarkup,
   isDeletedComment,
@@ -244,4 +245,35 @@ test('buildCommentTree nests replies under parent comment and flags deleted comm
 test('getInitials handles names and emails', () => {
   assert.equal(getInitials('Syed Zaki'), 'SZ');
   assert.equal(getInitials('', 'maya.patel@example.com'), 'MP');
+});
+
+test('getAttachmentMediaKind classifies images, videos, signed URLs, and files', () => {
+  assert.equal(
+    getAttachmentMediaKind({ name: '0_Screenshot_2026-12-18_195724.JPG', url: 'https://cdn.example.com/file?token=abc' }),
+    'image'
+  );
+  assert.equal(
+    getAttachmentMediaKind({ name: 'preview', url: 'https://cdn.example.com/uploads/screen.webp?sig=123#top' }),
+    'image'
+  );
+  assert.equal(
+    getAttachmentMediaKind({ name: 'repro-recording.mp4', url: 'https://cdn.example.com/download?id=9' }),
+    'video'
+  );
+  assert.equal(
+    getAttachmentMediaKind({ name: 'capture', url: 'https://cdn.example.com/media/flow.webm?exp=999' }),
+    'video'
+  );
+  assert.equal(
+    getAttachmentMediaKind({ name: 'clip.MOV', url: '' }),
+    'video'
+  );
+  assert.equal(
+    getAttachmentMediaKind({ name: 'report.pdf', url: 'https://cdn.example.com/report.pdf' }),
+    'file'
+  );
+  assert.equal(
+    getAttachmentMediaKind({ name: 'notes', url: 'https://cdn.example.com/file' }),
+    'file'
+  );
 });
