@@ -126,3 +126,37 @@ export function verifyMutationOrigin(req: NextRequest): boolean {
     return false;
   }
 }
+
+/**
+ * Safely parses a single named cookie from an HTTP Cookie header string.
+ */
+export function parseCookieHeader(cookieHeader: string | undefined, name: string): string | null {
+  if (!cookieHeader) return null;
+  const parts = cookieHeader.split(';');
+  for (const part of parts) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    const key = part.slice(0, idx).trim();
+    if (key === name) {
+      const value = part.slice(idx + 1).trim();
+      try {
+        return decodeURIComponent(value);
+      } catch {
+        return value;
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Verifies WebSocket upgrade Origin against Host / X-Forwarded-Host to block CSWSH.
+ */
+export function verifyWsOrigin(origin: string | undefined, host: string | undefined): boolean {
+  if (!origin || !host) return false;
+  try {
+    return new URL(origin).host === host;
+  } catch {
+    return false;
+  }
+}

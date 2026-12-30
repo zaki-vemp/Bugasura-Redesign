@@ -6,6 +6,7 @@ import { CheckCircle2 } from 'lucide-react';
 import { DEFAULT_STATUSES, filterAndSortIssues } from '@/lib/bugasura-utils';
 import { bugasuraClient } from '@/lib/bugasura-client';
 import { queryKeys, type ProjectData, type WorkspaceData } from '@/lib/query-keys';
+import { wsClient } from '@/lib/ws-client';
 import {
   SAMPLE_ATTACHMENTS,
   SAMPLE_CURRENT_USER,
@@ -36,6 +37,7 @@ import {
   useRequirementCommentsQuery,
   useRequirementsQuery,
   useSessionQuery,
+  useWebSocketSync,
   useWorkspaceQuery,
 } from '@/hooks/use-bugasura-queries';
 import { useBugasuraMutations } from '@/hooks/use-bugasura-mutations';
@@ -245,7 +247,7 @@ export function BugasuraApp() {
   const currentUser: BugasuraUser | null =
     userOverride ?? (mode === 'sample' ? SAMPLE_CURRENT_USER : sessionQuery.data?.user ?? null);
 
-  // Server state powered by TanStack React Query (with automatic caching & live polling)
+  // Server state powered by real WebSocket push + TanStack React Query cache
   const workspaceQuery = useWorkspaceQuery(mode, ui.activeTeamId);
   const teams = workspaceQuery.data?.teams || [];
   const effectiveTeamId =
@@ -253,8 +255,21 @@ export function BugasuraApp() {
   const projects = workspaceQuery.data?.projects || [];
   const effectiveProjectId = ui.activeProjectId ?? projects[0]?.project_id ?? null;
 
-  const projectQuery = useProjectQuery(mode, effectiveTeamId, effectiveProjectId);
-  const requirementsQuery = useRequirementsQuery(mode, effectiveTeamId, effectiveProjectId);
+  const wsConnected = useWebSocketSync(
+    mode,
+    effectiveTeamId,
+    effectiveProjectId,
+    ui.selectedIssueKey,
+    ui.selectedReqId
+  );
+
+  const projectQuery = useProjectQuery(mode, effectiveTeamId, effectiveProjectId, wsConnected);
+  const requirementsQuery = useRequirementsQuery(
+    mode,
+    effectiveTeamId,
+    effectiveProjectId,
+    wsConnected
+  );
 
   const statuses = projectQuery.data?.statuses?.length
     ? projectQuery.data.statuses
@@ -266,18 +281,20 @@ export function BugasuraApp() {
   const folders = projectQuery.data?.folders || [];
   const requirements = useMemo(() => requirementsQuery.data || [], [requirementsQuery.data]);
 
-  // Live 6-second sync for open issue modal & selected requirement comments
+  // Real-time WebSocket push (with automatic HTTP fallback) for open issue & requirement comments
   const issueMeta = useIssueMetaQueries(
     mode,
     effectiveTeamId,
     effectiveProjectId,
-    ui.selectedIssueKey
+    ui.selectedIssueKey,
+    wsConnected
   );
   const activeReqCommentsQuery = useRequirementCommentsQuery(
     mode,
     effectiveTeamId,
     effectiveProjectId,
-    ui.selectedReqId
+    ui.selectedReqId,
+    wsConnected
   );
 
   const prefetchIssueMeta = usePrefetchIssueMeta(mode, effectiveTeamId);
@@ -319,6 +336,7 @@ export function BugasuraApp() {
   };
 
   const handleDisconnect = async () => {
+    wsClient.disconnect();
     if (mode === 'live') {
       await bugasuraClient.deleteSession().catch(() => undefined);
     }

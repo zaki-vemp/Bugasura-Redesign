@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { bugasuraClient } from '@/lib/bugasura-client';
 import {
@@ -11,6 +11,7 @@ import {
   type SessionData,
   type WorkspaceData,
 } from '@/lib/query-keys';
+import { wsClient } from '@/lib/ws-client';
 import { DEFAULT_STATUSES } from '@/lib/bugasura-utils';
 import type {
   BugasuraAttachment,
@@ -19,6 +20,126 @@ import type {
   BugasuraUser,
   WorkspaceMode,
 } from '@/lib/types';
+
+/**
+ * Manages the live authenticated /ws WebSocket connection, room subscriptions,
+ * and pushes server-side Bugasura updates directly into the TanStack Query cache.
+ */
+export function useWebSocketSync(
+  mode: WorkspaceMode | null,
+  teamId: number | null,
+  projectId: number | null,
+  issueKey: number | null,
+  requirementId: number | null
+): boolean {
+  const queryClient = useQueryClient();
+  const [wsConnected, setWsConnected] = useState(false);
+
+  // Connect / disconnect lifecycle + incoming server push sync handler
+  useEffect(() => {
+    if (mode !== 'live') {
+      wsClient.disconnect();
+      return;
+    }
+
+    const offStatus = wsClient.onStatus((state) => {
+      setWsConnected(state === 'open');
+    });
+
+    const offSync = wsClient.onSync((channel, data) => {
+      if (channel.scope === 'project' && data && typeof data === 'object') {
+        queryClient.setQueryData<ProjectData>(
+          queryKeys.project('live', channel.teamId, channel.projectId),
+          data as ProjectData
+        );
+        return;
+      }
+
+      if (channel.scope === 'requirements' && Array.isArray(data)) {
+        queryClient.setQueryData<BugasuraRequirement[]>(
+          queryKeys.requirements('live', channel.teamId, channel.projectId),
+          data as BugasuraRequirement[]
+        );
+        return;
+      }
+
+      if (channel.scope === 'issue_meta' && data && typeof data === 'object') {
+        const snapshot = data as {
+          comments?: BugasuraComment[];
+          attachments?: BugasuraAttachment[];
+          assignees?: BugasuraUser[];
+        };
+        if (Array.isArray(snapshot.comments)) {
+          queryClient.setQueryData<BugasuraComment[]>(
+            queryKeys.issueComments('live', channel.teamId, channel.issueKey),
+            snapshot.comments
+          );
+        }
+        if (Array.isArray(snapshot.attachments)) {
+          queryClient.setQueryData<BugasuraAttachment[]>(
+            queryKeys.issueAttachments('live', channel.teamId, channel.issueKey),
+            snapshot.attachments
+          );
+        }
+        if (Array.isArray(snapshot.assignees)) {
+          queryClient.setQueryData<BugasuraUser[]>(
+            queryKeys.issueAssignees('live', channel.teamId, channel.issueKey),
+            snapshot.assignees
+          );
+          queryClient.setQueryData<ProjectData>(
+            queryKeys.project('live', channel.teamId, channel.projectId),
+            (prev) => setIssueAssigneesInProjectCache(prev, channel.issueKey, snapshot.assignees!)
+          );
+        }
+        return;
+      }
+
+      if (channel.scope === 'req_comments' && Array.isArray(data)) {
+        queryClient.setQueryData<BugasuraComment[]>(
+          queryKeys.reqComments(
+            'live',
+            channel.teamId,
+            channel.projectId,
+            channel.requirementId
+          ),
+          data as BugasuraComment[]
+        );
+      }
+    });
+
+    wsClient.connect();
+
+    return () => {
+      offStatus();
+      offSync();
+    };
+  }, [mode, queryClient]);
+
+  // Project & requirements room subscriptions
+  useEffect(() => {
+    if (mode !== 'live' || !teamId || !projectId) return;
+    const unsubProject = wsClient.subscribe({ scope: 'project', teamId, projectId });
+    const unsubReqs = wsClient.subscribe({ scope: 'requirements', teamId, projectId });
+    return () => {
+      unsubProject();
+      unsubReqs();
+    };
+  }, [mode, teamId, projectId]);
+
+  // Open issue detail room subscription
+  useEffect(() => {
+    if (mode !== 'live' || !teamId || !projectId || issueKey === null) return;
+    return wsClient.subscribe({ scope: 'issue_meta', teamId, projectId, issueKey });
+  }, [mode, teamId, projectId, issueKey]);
+
+  // Selected requirement comments room subscription
+  useEffect(() => {
+    if (mode !== 'live' || !teamId || !projectId || !requirementId) return;
+    return wsClient.subscribe({ scope: 'req_comments', teamId, projectId, requirementId });
+  }, [mode, teamId, projectId, requirementId]);
+
+  return mode === 'live' && wsConnected;
+}
 
 export function useSessionQuery(enabled: boolean) {
   return useQuery<SessionData>({
@@ -31,7 +152,11 @@ export function useSessionQuery(enabled: boolean) {
   });
 }
 
-export function useWorkspaceQuery(mode: WorkspaceMode | null, teamId: number | null) {
+export function useWorkspaceQuery(
+  mode: WorkspaceMode | null,
+  teamId: number | null,
+  wsConnected = false
+) {
   const queryClient = useQueryClient();
   const isLive = mode === 'live';
 
@@ -55,7 +180,7 @@ export function useWorkspaceQuery(mode: WorkspaceMode | null, teamId: number | n
     enabled: Boolean(mode),
     placeholderData: keepPreviousData,
     staleTime: isLive ? 30_000 : Infinity,
-    refetchInterval: isLive ? SYNC_INTERVALS.workspaceMs : false,
+    refetchInterval: isLive && !wsConnected ? SYNC_INTERVALS.workspaceMs : false,
     refetchOnWindowFocus: isLive ? 'always' : false,
   });
 }
@@ -72,7 +197,8 @@ const EMPTY_PROJECT: ProjectData = {
 export function useProjectQuery(
   mode: WorkspaceMode | null,
   teamId: number | null,
-  projectId: number | null
+  projectId: number | null,
+  wsConnected = false
 ) {
   const queryClient = useQueryClient();
   const isLive = mode === 'live';
@@ -90,8 +216,9 @@ export function useProjectQuery(
     },
     enabled: Boolean(mode && teamId && projectId),
     placeholderData: keepPreviousData,
-    staleTime: isLive ? 10_000 : Infinity,
-    refetchInterval: isLive ? SYNC_INTERVALS.projectMs : false,
+    staleTime: isLive ? (wsConnected ? 30_000 : 10_000) : Infinity,
+    // Disable client polling when live WebSocket push is active
+    refetchInterval: isLive && !wsConnected ? SYNC_INTERVALS.projectMs : false,
     refetchOnWindowFocus: isLive ? 'always' : false,
   });
 }
@@ -99,7 +226,8 @@ export function useProjectQuery(
 export function useRequirementsQuery(
   mode: WorkspaceMode | null,
   teamId: number | null,
-  projectId: number | null
+  projectId: number | null,
+  wsConnected = false
 ) {
   const queryClient = useQueryClient();
   const isLive = mode === 'live';
@@ -118,8 +246,8 @@ export function useRequirementsQuery(
     },
     enabled: Boolean(mode && teamId && projectId),
     placeholderData: keepPreviousData,
-    staleTime: isLive ? 10_000 : Infinity,
-    refetchInterval: isLive ? SYNC_INTERVALS.requirementsMs : false,
+    staleTime: isLive ? (wsConnected ? 30_000 : 10_000) : Infinity,
+    refetchInterval: isLive && !wsConnected ? SYNC_INTERVALS.requirementsMs : false,
     refetchOnWindowFocus: isLive ? 'always' : false,
   });
 }
@@ -128,7 +256,8 @@ export function useIssueMetaQueries(
   mode: WorkspaceMode | null,
   teamId: number | null,
   projectId: number | null,
-  issueKey: number | null
+  issueKey: number | null,
+  wsConnected = false
 ) {
   const queryClient = useQueryClient();
   const isLive = mode === 'live';
@@ -148,8 +277,8 @@ export function useIssueMetaQueries(
       );
     },
     enabled,
-    staleTime: isLive ? 4_000 : Infinity,
-    refetchInterval: isLive && enabled ? SYNC_INTERVALS.activeDetailMs : false,
+    staleTime: isLive ? (wsConnected ? 30_000 : 4_000) : Infinity,
+    refetchInterval: isLive && enabled && !wsConnected ? SYNC_INTERVALS.activeDetailMs : false,
     refetchOnWindowFocus: isLive ? 'always' : false,
   });
 
@@ -166,8 +295,8 @@ export function useIssueMetaQueries(
       );
     },
     enabled,
-    staleTime: isLive ? 4_000 : Infinity,
-    refetchInterval: isLive && enabled ? SYNC_INTERVALS.activeDetailMs : false,
+    staleTime: isLive ? (wsConnected ? 30_000 : 4_000) : Infinity,
+    refetchInterval: isLive && enabled && !wsConnected ? SYNC_INTERVALS.activeDetailMs : false,
     refetchOnWindowFocus: isLive ? 'always' : false,
   });
 
@@ -191,8 +320,8 @@ export function useIssueMetaQueries(
       );
     },
     enabled,
-    staleTime: isLive ? 4_000 : Infinity,
-    refetchInterval: isLive && enabled ? SYNC_INTERVALS.activeDetailMs : false,
+    staleTime: isLive ? (wsConnected ? 30_000 : 4_000) : Infinity,
+    refetchInterval: isLive && enabled && !wsConnected ? SYNC_INTERVALS.activeDetailMs : false,
     refetchOnWindowFocus: isLive ? 'always' : false,
   });
 
@@ -209,7 +338,8 @@ export function useRequirementCommentsQuery(
   mode: WorkspaceMode | null,
   teamId: number | null,
   projectId: number | null,
-  requirementId: number | null
+  requirementId: number | null,
+  wsConnected = false
 ) {
   const queryClient = useQueryClient();
   const isLive = mode === 'live';
@@ -229,8 +359,8 @@ export function useRequirementCommentsQuery(
       );
     },
     enabled,
-    staleTime: isLive ? 4_000 : Infinity,
-    refetchInterval: isLive && enabled ? SYNC_INTERVALS.activeDetailMs : false,
+    staleTime: isLive ? (wsConnected ? 30_000 : 4_000) : Infinity,
+    refetchInterval: isLive && enabled && !wsConnected ? SYNC_INTERVALS.activeDetailMs : false,
     refetchOnWindowFocus: isLive ? 'always' : false,
   });
 }
