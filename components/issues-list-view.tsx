@@ -12,6 +12,7 @@ interface IssuesListViewProps {
   sortBy: IssueFilters['sortBy'];
   onSortChange: (sortBy: IssueFilters['sortBy']) => void;
   onSelectIssue: (issue: BugasuraIssue) => void;
+  onPrefetchIssue?: (issueKey: number) => void;
   onMoveIssue: (issue: BugasuraIssue, nextStatus: string) => void;
   onBulkDelete: (issueKeys: number[]) => Promise<void>;
   onCreateIssue: () => void;
@@ -23,6 +24,7 @@ export function IssuesListView({
   sortBy,
   onSortChange,
   onSelectIssue,
+  onPrefetchIssue,
   onMoveIssue,
   onBulkDelete,
   onCreateIssue,
@@ -192,6 +194,7 @@ export function IssuesListView({
               return (
                 <tr
                   key={issue.issue_key}
+                  onMouseEnter={() => onPrefetchIssue?.(issue.issue_key)}
                   className={`h-11 transition-colors ${
                     checked ? 'bg-[#F0F6FF]' : 'hover:bg-[#F7F8F9]'
                   }`}

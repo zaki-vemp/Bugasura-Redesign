@@ -11,6 +11,7 @@ interface KanbanBoardProps {
   issues: BugasuraIssue[];
   loading: boolean;
   onSelectIssue: (issue: BugasuraIssue) => void;
+  onPrefetchIssue?: (issueKey: number) => void;
   onMoveIssue: (issue: BugasuraIssue, nextStatus: string) => void;
   onCreateInStatus: (statusName: string) => void;
 }
@@ -20,6 +21,7 @@ export function KanbanBoard({
   issues,
   loading,
   onSelectIssue,
+  onPrefetchIssue,
   onMoveIssue,
   onCreateInStatus,
 }: KanbanBoardProps) {
@@ -153,6 +155,8 @@ export function KanbanBoard({
                       setDraggingKey(null);
                       setDragOverStatus(null);
                     }}
+                    onMouseEnter={() => onPrefetchIssue?.(issue.issue_key)}
+                    onFocus={() => onPrefetchIssue?.(issue.issue_key)}
                     onClick={() => onSelectIssue(issue)}
                     className={`group block w-full rounded-md bg-white p-3 text-left shadow-[0_1px_2px_rgba(9,30,66,0.12)] transition-all hover:bg-[#FAFBFC] hover:shadow-[0_2px_6px_rgba(9,30,66,0.16)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0C66E4] cursor-pointer ${
                       isDragging ? 'opacity-45 rotate-[1deg]' : ''
