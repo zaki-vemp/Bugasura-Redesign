@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { DM_Sans, JetBrains_Mono, Plus_Jakarta_Sans } from 'next/font/google';
 import { QueryProvider } from '@/components/query-provider';
 import './globals.css';
@@ -24,21 +24,40 @@ const jetbrainsMono = JetBrains_Mono({
   display: 'swap',
 });
 
+export const viewport: Viewport = {
+  themeColor: '#0C66E4',
+  width: 'device-width',
+  initialScale: 1,
+  viewportFit: 'cover',
+};
+
 export const metadata: Metadata = {
   title: 'Bugasura Board',
   description:
-    'A clean, Jira-inspired workspace for managing Bugasura issues, sprints, requirements, and comments via the Bugasura REST API.',
+    'A mobile-friendly, Jira-inspired workspace for managing Bugasura issues, sprints, requirements, and comments.',
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: 'default',
+    title: 'Bugasura',
+  },
+  icons: {
+    icon: [
+      { url: '/icon.svg', type: 'image/svg+xml' },
+      { url: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' },
+    ],
+    apple: [{ url: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }],
+  },
   openGraph: {
     title: 'Bugasura Board',
     description:
-      'A clean, Jira-inspired workspace for managing Bugasura issues, sprints, requirements, and comments via the Bugasura REST API.',
+      'A mobile-friendly, Jira-inspired workspace for managing Bugasura issues, sprints, requirements, and comments.',
     type: 'website',
   },
   twitter: {
     card: 'summary_large_image',
     title: 'Bugasura Board',
     description:
-      'A clean, Jira-inspired workspace for managing Bugasura issues, sprints, requirements, and comments via the Bugasura REST API.',
+      'A mobile-friendly, Jira-inspired workspace for managing Bugasura issues, sprints, requirements, and comments.',
   },
 };
 

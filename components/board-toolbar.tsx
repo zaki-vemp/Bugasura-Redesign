@@ -1,6 +1,7 @@
 'use client';
 
-import { RefreshCw, Search, UserCheck, X } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { RefreshCw, Search, SlidersHorizontal, UserCheck, X } from 'lucide-react';
 import {
   formatIssueTypeLabel,
   formatSeverityLabel,
@@ -9,6 +10,7 @@ import {
   ISSUE_TYPES,
 } from '@/lib/bugasura-utils';
 import type { BugasuraIssue, BugasuraSprint, BugasuraUser, IssueFilters } from '@/lib/types';
+import { CustomSelect, type CustomSelectOption } from './custom-select';
 
 interface BoardToolbarProps {
   filters: IssueFilters;
@@ -35,6 +37,15 @@ export function BoardToolbar({
   loading,
   onRefresh,
 }: BoardToolbarProps) {
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+
+  const activeDropdownCount = [
+    filters.sprintId !== 'all',
+    filters.severity !== 'all',
+    filters.issueType !== 'all',
+    filters.assigneeId !== 'all' && filters.assigneeId !== 'me',
+  ].filter(Boolean).length;
+
   const hasFilters =
     Boolean(filters.search.trim()) ||
     filters.sprintId !== 'all' ||
@@ -60,14 +71,90 @@ export function BoardToolbar({
           ? 'unassigned'
           : String(filters.assigneeId);
 
+  const sprintOptions = useMemo<CustomSelectOption[]>(
+    () => [
+      { value: 'all', label: 'All sprints' },
+      ...sprints.map((sprint) => ({
+        value: String(sprint.sprint_id),
+        label: sprint.sprint_name,
+      })),
+    ],
+    [sprints]
+  );
+
+  const assigneeOptions = useMemo<CustomSelectOption[]>(
+    () => [
+      { value: 'all', label: 'All assignees', meta: String(members.length) },
+      { value: 'me', label: 'Assigned to me', meta: String(myIssueCount) },
+      { value: 'unassigned', label: 'Unassigned', meta: String(unassignedCount) },
+      ...members.map((member) => {
+        const count = allIssues.filter((issue) =>
+          (issue.assignees || []).some((a) => Number(a.user_id) === Number(member.user_id))
+        ).length;
+        return {
+          value: String(member.user_id),
+          label: member.name || member.email_id || `User #${member.user_id}`,
+          meta: String(count),
+        };
+      }),
+    ],
+    [members, allIssues, myIssueCount, unassignedCount]
+  );
+
+  const severityOptions = useMemo<CustomSelectOption[]>(
+    () => [
+      { value: 'all', label: 'All severities' },
+      ...ISSUE_SEVERITIES.map((sev) => ({
+        value: sev,
+        label: formatSeverityLabel(sev),
+      })),
+    ],
+    []
+  );
+
+  const typeOptions = useMemo<CustomSelectOption[]>(
+    () => [
+      { value: 'all', label: 'All types' },
+      ...ISSUE_TYPES.map((type) => ({
+        value: type,
+        label: formatIssueTypeLabel(type),
+      })),
+    ],
+    []
+  );
+
+  const handleAssigneeChange = (val: string) => {
+    onChange({
+      ...filters,
+      assigneeId:
+        val === 'all'
+          ? 'all'
+          : val === 'me'
+            ? 'me'
+            : val === 'unassigned'
+              ? 'unassigned'
+              : Number(val),
+    });
+  };
+
+  const clearAll = () =>
+    onChange({
+      ...filters,
+      search: '',
+      sprintId: 'all',
+      severity: 'all',
+      issueType: 'all',
+      assigneeId: 'all',
+    });
+
   return (
-    <div className="shrink-0 border-b border-[#EBECF0] bg-white px-4 lg:px-5 py-2.5">
-      <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5">
-        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2">
-          {/* Mobile search input */}
-          <div className="relative md:hidden w-full">
+    <div className="shrink-0 border-b border-[#EBECF0] bg-white px-3 sm:px-4 lg:px-5 py-2 sm:py-2.5">
+      {/* Mobile compact toolbar (< md) */}
+      <div className="md:hidden space-y-2">
+        <div className="flex items-center gap-1.5">
+          <div className="relative flex-1 min-w-0">
             <Search
-              className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#626F86]"
+              className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#626F86]"
               aria-hidden="true"
             />
             <input
@@ -76,93 +163,8 @@ export function BoardToolbar({
               onChange={(e) => onChange({ ...filters, search: e.target.value })}
               placeholder="Search issues..."
               aria-label="Filter issues by text"
-              className="w-full rounded-md border border-[#DFE1E6] bg-[#F7F8F9] py-1.5 pl-8 pr-2.5 text-xs text-[#172B4D] placeholder:text-[#626F86] focus:border-[#0C66E4] focus:bg-white focus:outline-none"
+              className="w-full min-h-[40px] rounded-md border border-[#DFE1E6] bg-[#F7F8F9] py-2 pl-8 pr-2.5 text-sm text-[#172B4D] placeholder:text-[#626F86] focus:border-[#0C66E4] focus:bg-white focus:outline-none"
             />
-          </div>
-
-          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2">
-            <select
-              aria-label="Filter by sprint"
-              value={filters.sprintId === 'all' ? 'all' : String(filters.sprintId)}
-              onChange={(e) =>
-                onChange({
-                  ...filters,
-                  sprintId: e.target.value === 'all' ? 'all' : Number(e.target.value),
-                })
-              }
-              className="min-w-0 rounded-md border border-[#DFE1E6] bg-white px-2 sm:px-2.5 py-1.5 text-xs font-medium text-[#172B4D] hover:bg-[#F7F8F9] focus:border-[#0C66E4] focus:outline-none"
-            >
-              <option value="all">All sprints</option>
-              {sprints.map((sprint) => (
-                <option key={sprint.sprint_id} value={sprint.sprint_id}>
-                  {sprint.sprint_name}
-                </option>
-              ))}
-            </select>
-
-            <select
-              aria-label="Filter by assignee"
-              value={assigneeSelectValue}
-              onChange={(e) => {
-                const val = e.target.value;
-                onChange({
-                  ...filters,
-                  assigneeId:
-                    val === 'all'
-                      ? 'all'
-                      : val === 'me'
-                        ? 'me'
-                        : val === 'unassigned'
-                          ? 'unassigned'
-                          : Number(val),
-                });
-              }}
-              className="min-w-0 sm:max-w-[200px] rounded-md border border-[#DFE1E6] bg-white px-2 sm:px-2.5 py-1.5 text-xs font-medium text-[#172B4D] hover:bg-[#F7F8F9] focus:border-[#0C66E4] focus:outline-none"
-            >
-              <option value="all">All assignees ({members.length})</option>
-              <option value="me">Assigned to me ({myIssueCount})</option>
-              <option value="unassigned">Unassigned ({unassignedCount})</option>
-              {members.map((member) => {
-                const count = allIssues.filter((issue) =>
-                  (issue.assignees || []).some(
-                    (a) => Number(a.user_id) === Number(member.user_id)
-                  )
-                ).length;
-                return (
-                  <option key={member.user_id} value={String(member.user_id)}>
-                    {member.name || member.email_id} ({count})
-                  </option>
-                );
-              })}
-            </select>
-
-            <select
-              aria-label="Filter by severity"
-              value={filters.severity}
-              onChange={(e) => onChange({ ...filters, severity: e.target.value })}
-              className="min-w-0 rounded-md border border-[#DFE1E6] bg-white px-2 sm:px-2.5 py-1.5 text-xs font-medium text-[#172B4D] hover:bg-[#F7F8F9] focus:border-[#0C66E4] focus:outline-none"
-            >
-              <option value="all">Severity</option>
-              {ISSUE_SEVERITIES.map((sev) => (
-                <option key={sev} value={sev}>
-                  {formatSeverityLabel(sev)}
-                </option>
-              ))}
-            </select>
-
-            <select
-              aria-label="Filter by issue type"
-              value={filters.issueType}
-              onChange={(e) => onChange({ ...filters, issueType: e.target.value })}
-              className="min-w-0 rounded-md border border-[#DFE1E6] bg-white px-2 sm:px-2.5 py-1.5 text-xs font-medium text-[#172B4D] hover:bg-[#F7F8F9] focus:border-[#0C66E4] focus:outline-none"
-            >
-              <option value="all">Type</option>
-              {ISSUE_TYPES.map((type) => (
-                <option key={type} value={type}>
-                  {formatIssueTypeLabel(type)}
-                </option>
-              ))}
-            </select>
           </div>
 
           <button
@@ -174,7 +176,169 @@ export function BoardToolbar({
               })
             }
             aria-pressed={isOnlyMine}
-            className={`inline-flex items-center justify-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            aria-label="Assigned to me"
+            className={`inline-flex min-h-[40px] items-center justify-center gap-1 rounded-md border px-2.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              isOnlyMine
+                ? 'border-[#0C66E4] bg-[#E9F2FF] text-[#0C66E4]'
+                : 'border-[#DFE1E6] bg-white text-[#44546F] hover:bg-[#F7F8F9]'
+            }`}
+          >
+            <UserCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>Mine</span>
+            <span className="font-mono text-[11px] tabular-nums">{myIssueCount}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setMobileFiltersOpen((prev) => !prev)}
+            aria-expanded={mobileFiltersOpen}
+            aria-label="Toggle filters"
+            className={`inline-flex min-h-[40px] items-center justify-center gap-1 rounded-md border px-2.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              mobileFiltersOpen || activeDropdownCount > 0
+                ? 'border-[#0C66E4] bg-[#E9F2FF] text-[#0C66E4]'
+                : 'border-[#DFE1E6] bg-white text-[#44546F] hover:bg-[#F7F8F9]'
+            }`}
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            {activeDropdownCount > 0 ? (
+              <span className="font-mono text-[11px] tabular-nums">{activeDropdownCount}</span>
+            ) : null}
+          </button>
+
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={loading}
+            aria-label="Refresh issues"
+            className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-md border border-[#DFE1E6] bg-white text-[#44546F] hover:bg-[#F1F2F4] disabled:opacity-50 shrink-0 cursor-pointer"
+          >
+            <RefreshCw
+              className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`}
+              aria-hidden="true"
+            />
+          </button>
+        </div>
+
+        {mobileFiltersOpen ? (
+          <div className="rounded-lg border border-[#E2E5E9] bg-[#F7F8F9] p-2.5 space-y-2">
+            <div className="grid grid-cols-2 gap-2">
+              <CustomSelect
+                ariaLabel="Filter by sprint"
+                value={filters.sprintId === 'all' ? 'all' : String(filters.sprintId)}
+                options={sprintOptions}
+                onChange={(val) =>
+                  onChange({
+                    ...filters,
+                    sprintId: val === 'all' ? 'all' : Number(val),
+                  })
+                }
+                size="sm"
+              />
+
+              <CustomSelect
+                ariaLabel="Filter by assignee"
+                value={assigneeSelectValue}
+                options={assigneeOptions}
+                onChange={handleAssigneeChange}
+                size="sm"
+              />
+
+              <CustomSelect
+                ariaLabel="Filter by severity"
+                value={filters.severity}
+                options={severityOptions}
+                onChange={(val) => onChange({ ...filters, severity: val })}
+                size="sm"
+              />
+
+              <CustomSelect
+                ariaLabel="Filter by issue type"
+                value={filters.issueType}
+                options={typeOptions}
+                onChange={(val) => onChange({ ...filters, issueType: val })}
+                size="sm"
+              />
+            </div>
+
+            <div className="flex items-center justify-between pt-0.5 text-xs text-[#626F86]">
+              <span className="tabular-nums">
+                {visibleCount === totalCount
+                  ? `${totalCount} ${totalCount === 1 ? 'issue' : 'issues'}`
+                  : `${visibleCount} of ${totalCount} issues`}
+              </span>
+              {hasFilters ? (
+                <button
+                  type="button"
+                  onClick={clearAll}
+                  className="inline-flex items-center gap-1 rounded px-2 py-1 font-medium text-[#0C66E4] hover:bg-[#E9F2FF] cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Clear filters</span>
+                </button>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+      </div>
+
+      {/* Desktop & tablet full toolbar (md+) */}
+      <div className="hidden md:flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <CustomSelect
+            ariaLabel="Filter by sprint"
+            value={filters.sprintId === 'all' ? 'all' : String(filters.sprintId)}
+            options={sprintOptions}
+            onChange={(val) =>
+              onChange({
+                ...filters,
+                sprintId: val === 'all' ? 'all' : Number(val),
+              })
+            }
+            size="sm"
+            className="w-[175px]"
+            menuMinWidth={220}
+          />
+
+          <CustomSelect
+            ariaLabel="Filter by assignee"
+            value={assigneeSelectValue}
+            options={assigneeOptions}
+            onChange={handleAssigneeChange}
+            size="sm"
+            className="w-[175px]"
+            menuMinWidth={220}
+          />
+
+          <CustomSelect
+            ariaLabel="Filter by severity"
+            value={filters.severity}
+            options={severityOptions}
+            onChange={(val) => onChange({ ...filters, severity: val })}
+            size="sm"
+            className="w-[132px]"
+            menuMinWidth={160}
+          />
+
+          <CustomSelect
+            ariaLabel="Filter by issue type"
+            value={filters.issueType}
+            options={typeOptions}
+            onChange={(val) => onChange({ ...filters, issueType: val })}
+            size="sm"
+            className="w-[136px]"
+            menuMinWidth={170}
+          />
+
+          <button
+            type="button"
+            onClick={() =>
+              onChange({
+                ...filters,
+                assigneeId: isOnlyMine ? 'all' : 'me',
+              })
+            }
+            aria-pressed={isOnlyMine}
+            className={`inline-flex min-h-[32px] items-center justify-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               isOnlyMine
                 ? 'border-[#0C66E4] bg-[#E9F2FF] text-[#0C66E4]'
                 : 'border-[#DFE1E6] bg-white text-[#44546F] hover:bg-[#F7F8F9] hover:text-[#172B4D]'
@@ -188,16 +352,7 @@ export function BoardToolbar({
           {hasFilters ? (
             <button
               type="button"
-              onClick={() =>
-                onChange({
-                  ...filters,
-                  search: '',
-                  sprintId: 'all',
-                  severity: 'all',
-                  issueType: 'all',
-                  assigneeId: 'all',
-                })
-              }
+              onClick={clearAll}
               className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-[#44546F] hover:bg-[#F1F2F4] hover:text-[#172B4D] whitespace-nowrap cursor-pointer"
             >
               <X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -206,7 +361,7 @@ export function BoardToolbar({
           ) : null}
         </div>
 
-        <div className="flex items-center justify-between sm:justify-end gap-3">
+        <div className="flex items-center gap-3">
           <span className="text-xs text-[#626F86] tabular-nums whitespace-nowrap">
             {visibleCount === totalCount
               ? `${totalCount} ${totalCount === 1 ? 'issue' : 'issues'}`
@@ -217,13 +372,13 @@ export function BoardToolbar({
             onClick={onRefresh}
             disabled={loading}
             aria-label="Refresh issues"
-            className="inline-flex items-center gap-1.5 rounded-md border border-[#DFE1E6] bg-white px-2.5 py-1.5 text-xs font-medium text-[#44546F] hover:bg-[#F1F2F4] hover:text-[#172B4D] disabled:opacity-50 cursor-pointer"
+            className="inline-flex min-h-[32px] items-center gap-1.5 rounded-md border border-[#DFE1E6] bg-white px-2.5 py-1.5 text-xs font-medium text-[#44546F] hover:bg-[#F1F2F4] hover:text-[#172B4D] disabled:opacity-50 cursor-pointer"
           >
             <RefreshCw
               className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`}
               aria-hidden="true"
             />
-            <span className="hidden sm:inline">Refresh</span>
+            <span>Refresh</span>
           </button>
         </div>
       </div>

@@ -5,18 +5,17 @@ import { bugasuraClient } from '@/lib/bugasura-client';
 import {
   nowSqlTimestamp,
   patchCommentInList,
-  patchIssueInProjectCache,
+  patchIssueInList,
   patchRequirementInList,
-  patchSprintInProjectCache,
+  patchSprintInList,
   queryKeys,
   removeAttachmentFromList,
   removeCommentFromList,
-  removeIssuesFromProjectCache,
+  removeIssuesFromList,
   removeRequirementFromList,
-  setIssueAssigneesInProjectCache,
-  upsertIssueInProjectCache,
-  upsertSprintInProjectCache,
-  type ProjectData,
+  setIssueAssigneesInList,
+  upsertIssueInList,
+  upsertSprintInList,
 } from '@/lib/query-keys';
 import type {
   BugasuraAttachment,
@@ -50,7 +49,8 @@ function getErrorMessage(err: unknown, fallback: string): string {
 export function useBugasuraMutations(ctx: MutationContext) {
   const queryClient = useQueryClient();
   const mode = ctx.mode || 'sample';
-  const projectKey = queryKeys.project(mode, ctx.teamId, ctx.projectId);
+  const issuesKey = queryKeys.issues(mode, ctx.teamId, ctx.projectId);
+  const sprintsKey = queryKeys.sprints(mode, ctx.teamId, ctx.projectId);
   const requirementsKey = queryKeys.requirements(mode, ctx.teamId, ctx.projectId);
 
   const createIssueMutation = useMutation({
@@ -76,8 +76,7 @@ export function useBugasuraMutations(ctx: MutationContext) {
       );
 
       if (ctx.mode === 'sample') {
-        const cached = queryClient.getQueryData<ProjectData>(projectKey);
-        const existingIssues = cached?.issues || [];
+        const existingIssues = queryClient.getQueryData<BugasuraIssue[]>(issuesKey) || [];
         const nextKey = Math.max(6000, ...existingIssues.map((i) => i.issue_key)) + 1;
         const prefix =
           ctx.projects.find((p) => p.project_id === ctx.projectId)?.issue_prefix || 'CHK';
@@ -102,8 +101,8 @@ export function useBugasuraMutations(ctx: MutationContext) {
           last_modified_date: nowSqlTimestamp(),
           assignees: selectedUsers,
         };
-        queryClient.setQueryData<ProjectData>(projectKey, (prev) =>
-          upsertIssueInProjectCache(prev, created)
+        queryClient.setQueryData<BugasuraIssue[]>(issuesKey, (prev) =>
+          upsertIssueInList(prev, created)
         );
         queryClient.setQueryData<BugasuraUser[]>(
           queryKeys.issueAssignees('sample', ctx.teamId, created.issue_key),
@@ -143,8 +142,8 @@ export function useBugasuraMutations(ctx: MutationContext) {
         return;
       }
       if (res.issue) {
-        queryClient.setQueryData<ProjectData>(projectKey, (prev) =>
-          upsertIssueInProjectCache(prev, res.issue!)
+        queryClient.setQueryData<BugasuraIssue[]>(issuesKey, (prev) =>
+          upsertIssueInList(prev, res.issue!)
         );
         if (res.assignedUsers.length > 0 && res.issue.issue_key) {
           queryClient.setQueryData<BugasuraUser[]>(
@@ -156,7 +155,7 @@ export function useBugasuraMutations(ctx: MutationContext) {
           });
         }
       }
-      void queryClient.invalidateQueries({ queryKey: projectKey });
+      void queryClient.invalidateQueries({ queryKey: issuesKey });
       if (res.assignWarning) {
         ctx.setGlobalError(res.assignWarning);
       } else {
@@ -178,16 +177,16 @@ export function useBugasuraMutations(ctx: MutationContext) {
       return vars;
     },
     onMutate: async (vars) => {
-      await queryClient.cancelQueries({ queryKey: projectKey });
-      const previous = queryClient.getQueryData<ProjectData>(projectKey);
-      queryClient.setQueryData<ProjectData>(projectKey, (prev) =>
-        patchIssueInProjectCache(prev, vars.issue.issue_key, vars.patch)
+      await queryClient.cancelQueries({ queryKey: issuesKey });
+      const previous = queryClient.getQueryData<BugasuraIssue[]>(issuesKey);
+      queryClient.setQueryData<BugasuraIssue[]>(issuesKey, (prev) =>
+        patchIssueInList(prev, vars.issue.issue_key, vars.patch, ctx.sprints)
       );
       return { previous };
     },
     onError: (err, _vars, context) => {
       if (context?.previous) {
-        queryClient.setQueryData(projectKey, context.previous);
+        queryClient.setQueryData(issuesKey, context.previous);
       }
       ctx.setGlobalError(getErrorMessage(err, 'Failed to update issue.'));
     },
@@ -198,7 +197,7 @@ export function useBugasuraMutations(ctx: MutationContext) {
     },
     onSettled: () => {
       if (ctx.mode === 'live') {
-        void queryClient.invalidateQueries({ queryKey: projectKey });
+        void queryClient.invalidateQueries({ queryKey: issuesKey });
       }
     },
   });
@@ -211,16 +210,16 @@ export function useBugasuraMutations(ctx: MutationContext) {
       return issueKeys;
     },
     onMutate: async (issueKeys) => {
-      await queryClient.cancelQueries({ queryKey: projectKey });
-      const previous = queryClient.getQueryData<ProjectData>(projectKey);
-      queryClient.setQueryData<ProjectData>(projectKey, (prev) =>
-        removeIssuesFromProjectCache(prev, issueKeys)
+      await queryClient.cancelQueries({ queryKey: issuesKey });
+      const previous = queryClient.getQueryData<BugasuraIssue[]>(issuesKey);
+      queryClient.setQueryData<BugasuraIssue[]>(issuesKey, (prev) =>
+        removeIssuesFromList(prev, issueKeys)
       );
       return { previous };
     },
     onError: (_err, _keys, context) => {
       if (context?.previous) {
-        queryClient.setQueryData(projectKey, context.previous);
+        queryClient.setQueryData(issuesKey, context.previous);
       }
     },
     onSuccess: (issueKeys) => {
@@ -233,7 +232,7 @@ export function useBugasuraMutations(ctx: MutationContext) {
     },
     onSettled: () => {
       if (ctx.mode === 'live') {
-        void queryClient.invalidateQueries({ queryKey: projectKey });
+        void queryClient.invalidateQueries({ queryKey: issuesKey });
       }
     },
   });
@@ -249,30 +248,29 @@ export function useBugasuraMutations(ctx: MutationContext) {
       const assigneeKey = queryKeys.issueAssignees(mode, ctx.teamId, vars.issueKey);
       await queryClient.cancelQueries({ queryKey: assigneeKey });
       const prevAssignees = queryClient.getQueryData<BugasuraUser[]>(assigneeKey);
-      const prevProject = queryClient.getQueryData<ProjectData>(projectKey);
+      const prevIssues = queryClient.getQueryData<BugasuraIssue[]>(issuesKey);
       const member = ctx.members.find((m) => Number(m.user_id) === Number(vars.userId));
       if (member) {
         const current =
           prevAssignees ||
-          prevProject?.issues.find((i) => Number(i.issue_key) === Number(vars.issueKey))
-            ?.assignees ||
+          prevIssues?.find((i) => Number(i.issue_key) === Number(vars.issueKey))?.assignees ||
           [];
         if (!current.some((a) => Number(a.user_id) === Number(member.user_id))) {
           const next = [...current, member];
           queryClient.setQueryData<BugasuraUser[]>(assigneeKey, next);
-          queryClient.setQueryData<ProjectData>(projectKey, (prev) =>
-            setIssueAssigneesInProjectCache(prev, vars.issueKey, next)
+          queryClient.setQueryData<BugasuraIssue[]>(issuesKey, (prev) =>
+            setIssueAssigneesInList(prev, vars.issueKey, next)
           );
         }
       }
-      return { prevAssignees, prevProject, assigneeKey };
+      return { prevAssignees, prevIssues, assigneeKey };
     },
     onError: (_err, _vars, context) => {
       if (context?.prevAssignees !== undefined) {
         queryClient.setQueryData(context.assigneeKey, context.prevAssignees);
       }
-      if (context?.prevProject) {
-        queryClient.setQueryData(projectKey, context.prevProject);
+      if (context?.prevIssues) {
+        queryClient.setQueryData(issuesKey, context.prevIssues);
       }
     },
     onSettled: (_res, _err, vars) => {
@@ -280,7 +278,6 @@ export function useBugasuraMutations(ctx: MutationContext) {
         void queryClient.invalidateQueries({
           queryKey: queryKeys.issueAssignees('live', ctx.teamId, vars.issueKey),
         });
-        void queryClient.invalidateQueries({ queryKey: projectKey });
       }
     },
   });
@@ -296,25 +293,24 @@ export function useBugasuraMutations(ctx: MutationContext) {
       const assigneeKey = queryKeys.issueAssignees(mode, ctx.teamId, vars.issueKey);
       await queryClient.cancelQueries({ queryKey: assigneeKey });
       const prevAssignees = queryClient.getQueryData<BugasuraUser[]>(assigneeKey);
-      const prevProject = queryClient.getQueryData<ProjectData>(projectKey);
+      const prevIssues = queryClient.getQueryData<BugasuraIssue[]>(issuesKey);
       const current =
         prevAssignees ||
-        prevProject?.issues.find((i) => Number(i.issue_key) === Number(vars.issueKey))
-          ?.assignees ||
+        prevIssues?.find((i) => Number(i.issue_key) === Number(vars.issueKey))?.assignees ||
         [];
       const next = current.filter((a) => Number(a.user_id) !== Number(vars.userId));
       queryClient.setQueryData<BugasuraUser[]>(assigneeKey, next);
-      queryClient.setQueryData<ProjectData>(projectKey, (prev) =>
-        setIssueAssigneesInProjectCache(prev, vars.issueKey, next)
+      queryClient.setQueryData<BugasuraIssue[]>(issuesKey, (prev) =>
+        setIssueAssigneesInList(prev, vars.issueKey, next)
       );
-      return { prevAssignees, prevProject, assigneeKey };
+      return { prevAssignees, prevIssues, assigneeKey };
     },
     onError: (_err, _vars, context) => {
       if (context?.prevAssignees !== undefined) {
         queryClient.setQueryData(context.assigneeKey, context.prevAssignees);
       }
-      if (context?.prevProject) {
-        queryClient.setQueryData(projectKey, context.prevProject);
+      if (context?.prevIssues) {
+        queryClient.setQueryData(issuesKey, context.prevIssues);
       }
     },
     onSettled: (_res, _err, vars) => {
@@ -322,7 +318,6 @@ export function useBugasuraMutations(ctx: MutationContext) {
         void queryClient.invalidateQueries({
           queryKey: queryKeys.issueAssignees('live', ctx.teamId, vars.issueKey),
         });
-        void queryClient.invalidateQueries({ queryKey: projectKey });
       }
     },
   });
@@ -480,8 +475,8 @@ export function useBugasuraMutations(ctx: MutationContext) {
           team_id: ctx.teamId || 1001,
           ...input,
         };
-        queryClient.setQueryData<ProjectData>(projectKey, (prev) =>
-          upsertSprintInProjectCache(prev, next)
+        queryClient.setQueryData<BugasuraSprint[]>(sprintsKey, (prev) =>
+          upsertSprintInList(prev, next)
         );
         return next;
       }
@@ -500,7 +495,7 @@ export function useBugasuraMutations(ctx: MutationContext) {
       if (created) {
         ctx.showToast(`Created ${created.sprint_name}`);
       } else {
-        void queryClient.invalidateQueries({ queryKey: projectKey });
+        void queryClient.invalidateQueries({ queryKey: sprintsKey });
         ctx.showToast('Sprint created');
       }
     },
@@ -523,16 +518,16 @@ export function useBugasuraMutations(ctx: MutationContext) {
       return vars;
     },
     onMutate: async (vars) => {
-      await queryClient.cancelQueries({ queryKey: projectKey });
-      const previous = queryClient.getQueryData<ProjectData>(projectKey);
-      queryClient.setQueryData<ProjectData>(projectKey, (prev) =>
-        patchSprintInProjectCache(prev, vars.sprintId, vars.input)
+      await queryClient.cancelQueries({ queryKey: sprintsKey });
+      const previous = queryClient.getQueryData<BugasuraSprint[]>(sprintsKey);
+      queryClient.setQueryData<BugasuraSprint[]>(sprintsKey, (prev) =>
+        patchSprintInList(prev, vars.sprintId, vars.input)
       );
       return { previous };
     },
     onError: (err, _vars, context) => {
       if (context?.previous) {
-        queryClient.setQueryData(projectKey, context.previous);
+        queryClient.setQueryData(sprintsKey, context.previous);
       }
       ctx.setGlobalError(getErrorMessage(err, 'Failed to update sprint.'));
     },
@@ -541,7 +536,7 @@ export function useBugasuraMutations(ctx: MutationContext) {
     },
     onSettled: () => {
       if (ctx.mode === 'live') {
-        void queryClient.invalidateQueries({ queryKey: projectKey });
+        void queryClient.invalidateQueries({ queryKey: sprintsKey });
       }
     },
   });

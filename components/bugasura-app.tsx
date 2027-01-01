@@ -3,42 +3,53 @@
 import { useCallback, useEffect, useMemo, useReducer, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2 } from 'lucide-react';
-import { DEFAULT_STATUSES, filterAndSortIssues } from '@/lib/bugasura-utils';
+import { DEFAULT_STATUSES, filterAndSortIssues, mergeMembers } from '@/lib/bugasura-utils';
 import { bugasuraClient } from '@/lib/bugasura-client';
-import { queryKeys, type ProjectData, type WorkspaceData } from '@/lib/query-keys';
+import {
+  mergeAssigneesMapIntoIssues,
+  queryKeys,
+  type MembersData,
+} from '@/lib/query-keys';
 import { wsClient } from '@/lib/ws-client';
+import { resolveAsyncWorkspaceSelection } from '@/lib/workspace-selection';
 import {
   SAMPLE_ATTACHMENTS,
   SAMPLE_CURRENT_USER,
-  SAMPLE_FOLDERS,
   SAMPLE_ISSUE_COMMENTS,
-  SAMPLE_ISSUES,
+  SAMPLE_PROJECT_BUNDLES,
   SAMPLE_PROJECTS,
+  SAMPLE_PROJECTS_BY_TEAM,
   SAMPLE_REQUIREMENT_COMMENTS,
-  SAMPLE_REQUIREMENTS,
-  SAMPLE_SPRINTS,
   SAMPLE_TEAMS,
-  SAMPLE_USERS,
 } from '@/lib/sample-data';
 import type {
   ActiveView,
   AuthScheme,
   BugasuraComment,
+  BugasuraFolder,
   BugasuraIssue,
+  BugasuraProject,
   BugasuraRequirement,
+  BugasuraSprint,
+  BugasuraTeam,
   BugasuraUser,
   IssueFilters,
   WorkspaceMode,
 } from '@/lib/types';
 import {
+  useFoldersQuery,
   useIssueMetaQueries,
+  useIssuesQuery,
+  useMembersQuery,
   usePrefetchIssueMeta,
-  useProjectQuery,
+  useProjectAssigneesQuery,
+  useProjectsQuery,
   useRequirementCommentsQuery,
   useRequirementsQuery,
   useSessionQuery,
+  useSprintsQuery,
+  useTeamsQuery,
   useWebSocketSync,
-  useWorkspaceQuery,
 } from '@/hooks/use-bugasura-queries';
 import { useBugasuraMutations } from '@/hooks/use-bugasura-mutations';
 import { BoardToolbar } from './board-toolbar';
@@ -139,57 +150,65 @@ function uiReducer(state: UiState, action: UiAction): UiState {
 }
 
 function seedSampleWorkspaceCache(queryClient: ReturnType<typeof useQueryClient>) {
-  const teamId = SAMPLE_TEAMS[0].team_id;
-  const projectId = SAMPLE_PROJECTS[0].project_id;
+  queryClient.setQueryData<BugasuraTeam[]>(queryKeys.teams('sample'), SAMPLE_TEAMS);
 
-  const workspaceData: WorkspaceData = {
-    teams: SAMPLE_TEAMS,
-    activeTeamId: teamId,
-    projects: SAMPLE_PROJECTS,
-  };
-  queryClient.setQueryData(queryKeys.workspace('sample', null), workspaceData);
-  queryClient.setQueryData(queryKeys.workspace('sample', teamId), workspaceData);
+  for (const team of SAMPLE_TEAMS) {
+    const teamProjects = SAMPLE_PROJECTS_BY_TEAM[team.team_id] || [];
+    queryClient.setQueryData<BugasuraProject[]>(
+      queryKeys.projects('sample', team.team_id),
+      teamProjects
+    );
 
-  for (const project of SAMPLE_PROJECTS) {
-    const projectIssues = SAMPLE_ISSUES.map((i) => ({ ...i, project_id: project.project_id }));
-    const projectSprints = SAMPLE_SPRINTS.map((s) => ({ ...s, project_id: project.project_id }));
-    queryClient.setQueryData<ProjectData>(
-      queryKeys.project('sample', teamId, project.project_id),
-      {
-        statuses: DEFAULT_STATUSES,
-        sprints: projectSprints,
-        issues: projectIssues,
-        members: SAMPLE_USERS,
-        teamMembers: SAMPLE_USERS,
-        folders: SAMPLE_FOLDERS,
+    for (const project of teamProjects) {
+      const bundle = SAMPLE_PROJECT_BUNDLES[project.project_id];
+      if (!bundle) continue;
+
+      queryClient.setQueryData<BugasuraIssue[]>(
+        queryKeys.issues('sample', team.team_id, project.project_id),
+        bundle.issues
+      );
+      queryClient.setQueryData<BugasuraSprint[]>(
+        queryKeys.sprints('sample', team.team_id, project.project_id),
+        bundle.sprints
+      );
+      queryClient.setQueryData<MembersData>(
+        queryKeys.members('sample', team.team_id, project.project_id),
+        {
+          members: bundle.members,
+          teamMembers: bundle.teamMembers,
+        }
+      );
+      queryClient.setQueryData<BugasuraFolder[]>(
+        queryKeys.folders('sample', team.team_id, project.project_id),
+        bundle.folders
+      );
+      queryClient.setQueryData<BugasuraRequirement[]>(
+        queryKeys.requirements('sample', team.team_id, project.project_id),
+        bundle.requirements
+      );
+
+      for (const issue of bundle.issues) {
+        queryClient.setQueryData(
+          queryKeys.issueComments('sample', team.team_id, issue.issue_key),
+          SAMPLE_ISSUE_COMMENTS[issue.issue_key] || []
+        );
+        queryClient.setQueryData(
+          queryKeys.issueAttachments('sample', team.team_id, issue.issue_key),
+          SAMPLE_ATTACHMENTS[issue.issue_key] || []
+        );
+        queryClient.setQueryData(
+          queryKeys.issueAssignees('sample', team.team_id, issue.issue_key),
+          issue.assignees || []
+        );
       }
-    );
-    queryClient.setQueryData<BugasuraRequirement[]>(
-      queryKeys.requirements('sample', teamId, project.project_id),
-      SAMPLE_REQUIREMENTS.map((r) => ({ ...r, app_id: project.project_id }))
-    );
-  }
 
-  for (const issue of SAMPLE_ISSUES) {
-    queryClient.setQueryData(
-      queryKeys.issueComments('sample', teamId, issue.issue_key),
-      SAMPLE_ISSUE_COMMENTS[issue.issue_key] || []
-    );
-    queryClient.setQueryData(
-      queryKeys.issueAttachments('sample', teamId, issue.issue_key),
-      SAMPLE_ATTACHMENTS[issue.issue_key] || []
-    );
-    queryClient.setQueryData(
-      queryKeys.issueAssignees('sample', teamId, issue.issue_key),
-      issue.assignees || []
-    );
-  }
-
-  for (const req of SAMPLE_REQUIREMENTS) {
-    queryClient.setQueryData(
-      queryKeys.reqComments('sample', teamId, projectId, req.requirement_id),
-      SAMPLE_REQUIREMENT_COMMENTS[req.requirement_id] || []
-    );
+      for (const req of bundle.requirements) {
+        queryClient.setQueryData(
+          queryKeys.reqComments('sample', team.team_id, project.project_id, req.requirement_id),
+          SAMPLE_REQUIREMENT_COMMENTS[req.requirement_id] || []
+        );
+      }
+    }
   }
 }
 
@@ -247,14 +266,38 @@ export function BugasuraApp() {
   const currentUser: BugasuraUser | null =
     userOverride ?? (mode === 'sample' ? SAMPLE_CURRENT_USER : sessionQuery.data?.user ?? null);
 
-  // Server state powered by real WebSocket push + TanStack React Query cache
-  const workspaceQuery = useWorkspaceQuery(mode, ui.activeTeamId);
-  const teams = workspaceQuery.data?.teams || [];
-  const effectiveTeamId =
-    ui.activeTeamId ?? workspaceQuery.data?.activeTeamId ?? teams[0]?.team_id ?? null;
-  const projects = workspaceQuery.data?.projects || [];
-  const effectiveProjectId = ui.activeProjectId ?? projects[0]?.project_id ?? null;
+  // 1. Teams load independently — switching teams never clears or re-fetches teams
+  const teamsQuery = useTeamsQuery(mode);
+  const loadedTeams = useMemo(() => teamsQuery.data || [], [teamsQuery.data]);
 
+  const candidateTeamId = ui.activeTeamId ?? loadedTeams[0]?.team_id ?? null;
+
+  // 2. Projects for the selected team load asynchronously & independently
+  const projectsQuery = useProjectsQuery(mode, candidateTeamId);
+
+  const resolvedWorkspace = useMemo(
+    () =>
+      resolveAsyncWorkspaceSelection({
+        selectedTeamId: ui.activeTeamId,
+        selectedProjectId: ui.activeProjectId,
+        teams: loadedTeams,
+        projects: projectsQuery.data,
+        projectsPending: projectsQuery.isPending && !projectsQuery.isError,
+      }),
+    [
+      ui.activeTeamId,
+      ui.activeProjectId,
+      loadedTeams,
+      projectsQuery.data,
+      projectsQuery.isPending,
+      projectsQuery.isError,
+    ]
+  );
+
+  const { teams, effectiveTeamId, projects, effectiveProjectId, isTeamProjectsLoading } =
+    resolvedWorkspace;
+
+  // Live WebSocket push rooms subscribe independently per resource
   const wsConnected = useWebSocketSync(
     mode,
     effectiveTeamId,
@@ -263,7 +306,11 @@ export function BugasuraApp() {
     ui.selectedReqId
   );
 
-  const projectQuery = useProjectQuery(mode, effectiveTeamId, effectiveProjectId, wsConnected);
+  // 3. Project slices ALL load asynchronously in parallel — none blocks another
+  const issuesQuery = useIssuesQuery(mode, effectiveTeamId, effectiveProjectId, wsConnected);
+  const sprintsQuery = useSprintsQuery(mode, effectiveTeamId, effectiveProjectId, wsConnected);
+  const membersQuery = useMembersQuery(mode, effectiveTeamId, effectiveProjectId, wsConnected);
+  const foldersQuery = useFoldersQuery(mode, effectiveTeamId, effectiveProjectId);
   const requirementsQuery = useRequirementsQuery(
     mode,
     effectiveTeamId,
@@ -271,14 +318,41 @@ export function BugasuraApp() {
     wsConnected
   );
 
-  const statuses = projectQuery.data?.statuses?.length
-    ? projectQuery.data.statuses
-    : DEFAULT_STATUSES;
-  const sprints = useMemo(() => projectQuery.data?.sprints || [], [projectQuery.data?.sprints]);
-  const issues = useMemo(() => projectQuery.data?.issues || [], [projectQuery.data?.issues]);
-  const members = useMemo(() => projectQuery.data?.members || [], [projectQuery.data?.members]);
-  const teamMembers = projectQuery.data?.teamMembers || [];
-  const folders = projectQuery.data?.folders || [];
+  const rawIssues = useMemo(() => issuesQuery.data || [], [issuesQuery.data]);
+
+  // 4. Issue assignees hydrate progressively in the background without blocking tasks
+  const projectAssigneesQuery = useProjectAssigneesQuery(
+    mode,
+    effectiveTeamId,
+    effectiveProjectId,
+    rawIssues
+  );
+
+  const issues = useMemo(
+    () => mergeAssigneesMapIntoIssues(rawIssues, projectAssigneesQuery.data),
+    [rawIssues, projectAssigneesQuery.data]
+  );
+
+  const activeTeam = teams.find((t) => Number(t.team_id) === Number(effectiveTeamId)) || null;
+  const activeProject =
+    projects.find((p) => Number(p.project_id) === Number(effectiveProjectId)) || null;
+
+  const statuses = useMemo(
+    () => (activeTeam?.statuses?.length ? activeTeam.statuses : DEFAULT_STATUSES),
+    [activeTeam?.statuses]
+  );
+
+  const sprints = useMemo(() => sprintsQuery.data || [], [sprintsQuery.data]);
+  const teamMembers = useMemo(
+    () => membersQuery.data?.teamMembers || [],
+    [membersQuery.data?.teamMembers]
+  );
+  const members = useMemo(() => {
+    const base = membersQuery.data?.members || [];
+    const issueAssignees = issues.flatMap((i) => i.assignees || []);
+    return issueAssignees.length > 0 ? mergeMembers(base, issueAssignees) : base;
+  }, [membersQuery.data?.members, issues]);
+  const folders = useMemo(() => foldersQuery.data || [], [foldersQuery.data]);
   const requirements = useMemo(() => requirementsQuery.data || [], [requirementsQuery.data]);
 
   // Real-time WebSocket push (with automatic HTTP fallback) for open issue & requirement comments
@@ -314,6 +388,26 @@ export function BugasuraApp() {
     showToast,
     setGlobalError,
   });
+
+  const handleSelectTeam = useCallback(
+    (teamId: number) => {
+      if (Number(teamId) === Number(effectiveTeamId)) return;
+      dispatch({ type: 'SELECT_TEAM', teamId });
+      const team = teams.find((t) => Number(t.team_id) === Number(teamId));
+      if (team) showToast(`Switched team to ${team.team_name}`);
+    },
+    [effectiveTeamId, teams, showToast]
+  );
+
+  const handleSelectProject = useCallback(
+    (projectId: number) => {
+      if (Number(projectId) === Number(effectiveProjectId)) return;
+      dispatch({ type: 'SELECT_PROJECT', projectId });
+      const project = projects.find((p) => Number(p.project_id) === Number(projectId));
+      if (project) showToast(`Switched project to ${project.project_name}`);
+    },
+    [effectiveProjectId, projects, showToast]
+  );
 
   const handleConnect = async (scheme: AuthScheme, token: string) => {
     setConnecting(true);
@@ -368,34 +462,50 @@ export function BugasuraApp() {
   };
 
   const handleRefresh = async () => {
-    if (mode === 'live' && effectiveTeamId && effectiveProjectId) {
+    if (mode === 'live') {
       setManualRefreshing(true);
       try {
-        await Promise.all([
-          queryClient.invalidateQueries({
-            queryKey: queryKeys.project('live', effectiveTeamId, effectiveProjectId),
-          }),
-          queryClient.invalidateQueries({
-            queryKey: queryKeys.requirements('live', effectiveTeamId, effectiveProjectId),
-          }),
-          ui.selectedIssueKey !== null
-            ? Promise.all([
-                queryClient.invalidateQueries({
-                  queryKey: queryKeys.issueComments('live', effectiveTeamId, ui.selectedIssueKey),
-                }),
-                queryClient.invalidateQueries({
-                  queryKey: queryKeys.issueAttachments(
-                    'live',
-                    effectiveTeamId,
-                    ui.selectedIssueKey
-                  ),
-                }),
-                queryClient.invalidateQueries({
-                  queryKey: queryKeys.issueAssignees('live', effectiveTeamId, ui.selectedIssueKey),
-                }),
-              ])
-            : Promise.resolve(),
-        ]);
+        const tasks: Promise<unknown>[] = [
+          queryClient.invalidateQueries({ queryKey: queryKeys.teams('live') }),
+        ];
+        if (effectiveTeamId) {
+          tasks.push(
+            queryClient.invalidateQueries({ queryKey: queryKeys.projects('live', effectiveTeamId) })
+          );
+        }
+        if (effectiveTeamId && effectiveProjectId) {
+          tasks.push(
+            queryClient.invalidateQueries({
+              queryKey: queryKeys.issues('live', effectiveTeamId, effectiveProjectId),
+            }),
+            queryClient.invalidateQueries({
+              queryKey: queryKeys.sprints('live', effectiveTeamId, effectiveProjectId),
+            }),
+            queryClient.invalidateQueries({
+              queryKey: queryKeys.members('live', effectiveTeamId, effectiveProjectId),
+            }),
+            queryClient.invalidateQueries({
+              queryKey: queryKeys.folders('live', effectiveTeamId, effectiveProjectId),
+            }),
+            queryClient.invalidateQueries({
+              queryKey: queryKeys.requirements('live', effectiveTeamId, effectiveProjectId),
+            })
+          );
+        }
+        if (effectiveTeamId && ui.selectedIssueKey !== null) {
+          tasks.push(
+            queryClient.invalidateQueries({
+              queryKey: queryKeys.issueComments('live', effectiveTeamId, ui.selectedIssueKey),
+            }),
+            queryClient.invalidateQueries({
+              queryKey: queryKeys.issueAttachments('live', effectiveTeamId, ui.selectedIssueKey),
+            }),
+            queryClient.invalidateQueries({
+              queryKey: queryKeys.issueAssignees('live', effectiveTeamId, ui.selectedIssueKey),
+            })
+          );
+        }
+        await Promise.all(tasks);
       } finally {
         setManualRefreshing(false);
       }
@@ -413,8 +523,6 @@ export function BugasuraApp() {
     ui.selectedIssueKey !== null
       ? issues.find((i) => Number(i.issue_key) === Number(ui.selectedIssueKey)) || null
       : null;
-
-  const activeTeam = teams.find((t) => t.team_id === effectiveTeamId);
 
   const reqCommentsMap = useMemo<Record<number, BugasuraComment[]>>(() => {
     if (mode === 'sample' && effectiveTeamId && effectiveProjectId) {
@@ -443,12 +551,26 @@ export function BugasuraApp() {
     activeReqCommentsQuery.data,
   ]);
 
-  const queryError =
-    ui.globalError ||
-    (mode === 'live' && workspaceQuery.error instanceof Error
-      ? workspaceQuery.error.message
-      : null) ||
-    (mode === 'live' && projectQuery.error instanceof Error ? projectQuery.error.message : null);
+  // Surface the active view's own error without blocking unrelated views
+  const activeViewError =
+    mode === 'live'
+      ? (teamsQuery.error instanceof Error ? teamsQuery.error.message : null) ||
+        (projectsQuery.error instanceof Error ? projectsQuery.error.message : null) ||
+        ((ui.activeView === 'board' || ui.activeView === 'list') && issuesQuery.error instanceof Error
+          ? issuesQuery.error.message
+          : null) ||
+        (ui.activeView === 'sprints' && sprintsQuery.error instanceof Error
+          ? sprintsQuery.error.message
+          : null) ||
+        (ui.activeView === 'requirements' && requirementsQuery.error instanceof Error
+          ? requirementsQuery.error.message
+          : null) ||
+        (ui.activeView === 'team' && membersQuery.error instanceof Error
+          ? membersQuery.error.message
+          : null)
+      : null;
+
+  const queryError = ui.globalError || activeViewError;
 
   const booting = !bootChecked || (modeOverride === null && sessionQuery.isPending);
 
@@ -473,8 +595,24 @@ export function BugasuraApp() {
     );
   }
 
-  // Only spin Refresh icon during initial load or user-triggered refresh (not silent background polls)
-  const boardLoading = projectQuery.isPending || manualRefreshing;
+  const workspaceScopeKey = `${effectiveTeamId ?? 'none'}-${effectiveProjectId ?? 'none'}`;
+
+  // Independent per-slice loading flags so slow/failed sibling APIs never freeze the current view
+  const projectsLoading =
+    (teamsQuery.isPending && !teamsQuery.isError) || isTeamProjectsLoading;
+  const issuesLoading =
+    projectsLoading ||
+    (Boolean(effectiveProjectId) && issuesQuery.isPending && !issuesQuery.isError);
+  const sprintsLoading =
+    projectsLoading ||
+    (Boolean(effectiveProjectId) && sprintsQuery.isPending && !sprintsQuery.isError);
+  const requirementsLoading =
+    projectsLoading ||
+    (Boolean(effectiveProjectId) && requirementsQuery.isPending && !requirementsQuery.isError);
+  const teamLoading =
+    projectsLoading ||
+    (Boolean(effectiveProjectId) && membersQuery.isPending && !membersQuery.isError);
+  const boardLoading = issuesLoading || manualRefreshing;
 
   return (
     <WorkspaceShell
@@ -482,10 +620,12 @@ export function BugasuraApp() {
       currentUser={currentUser}
       teams={teams}
       activeTeamId={effectiveTeamId}
-      onSelectTeam={(teamId) => dispatch({ type: 'SELECT_TEAM', teamId })}
+      onSelectTeam={handleSelectTeam}
       projects={projects}
       activeProjectId={effectiveProjectId}
-      onSelectProject={(projectId) => dispatch({ type: 'SELECT_PROJECT', projectId })}
+      onSelectProject={handleSelectProject}
+      loadingProjects={projectsLoading}
+      switchingProject={issuesLoading}
       activeView={ui.activeView}
       onSelectView={(view) => dispatch({ type: 'SELECT_VIEW', view })}
       globalSearch={ui.filters.search}
@@ -522,6 +662,7 @@ export function BugasuraApp() {
 
       {ui.activeView === 'board' ? (
         <KanbanBoard
+          key={workspaceScopeKey}
           statuses={statuses}
           issues={visibleIssues}
           loading={boardLoading}
@@ -538,8 +679,10 @@ export function BugasuraApp() {
 
       {ui.activeView === 'list' ? (
         <IssuesListView
+          key={workspaceScopeKey}
           statuses={statuses}
           issues={visibleIssues}
+          loading={issuesLoading}
           sortBy={ui.filters.sortBy}
           onSortChange={(sortBy) => dispatch({ type: 'PATCH_FILTERS', patch: { sortBy } })}
           onSelectIssue={(issue: BugasuraIssue) =>
@@ -556,8 +699,11 @@ export function BugasuraApp() {
 
       {ui.activeView === 'sprints' ? (
         <SprintsView
+          key={workspaceScopeKey}
           sprints={sprints}
           issues={issues}
+          loading={sprintsLoading}
+          projectName={activeProject?.project_name}
           onCreateSprint={mutations.createSprint}
           onUpdateSprint={mutations.updateSprint}
           onOpenSprintOnBoard={(sprintId) => {
@@ -569,8 +715,11 @@ export function BugasuraApp() {
 
       {ui.activeView === 'requirements' ? (
         <RequirementsView
+          key={workspaceScopeKey}
           requirements={requirements}
           folders={folders}
+          loading={requirementsLoading}
+          projectName={activeProject?.project_name}
           commentsByReq={reqCommentsMap}
           loadingCommentsFor={
             activeReqCommentsQuery.isPending && ui.selectedReqId ? ui.selectedReqId : null
@@ -587,16 +736,19 @@ export function BugasuraApp() {
 
       {ui.activeView === 'team' ? (
         <TeamView
+          key={workspaceScopeKey}
           members={members}
           teamMembers={teamMembers}
           issues={issues}
+          loading={teamLoading}
           teamName={activeTeam?.team_name}
+          projectName={activeProject?.project_name}
         />
       ) : null}
 
       {selectedIssue ? (
         <IssueDetailModal
-          key={selectedIssue.issue_key}
+          key={`${workspaceScopeKey}-${selectedIssue.issue_key}`}
           issue={selectedIssue}
           statuses={statuses}
           sprints={sprints}
@@ -605,6 +757,11 @@ export function BugasuraApp() {
           attachments={issueMeta.attachments}
           assignees={issueMeta.assignees ?? selectedIssue.assignees ?? []}
           loadingMeta={issueMeta.loadingMeta}
+          teamName={activeTeam?.team_name}
+          projectId={effectiveProjectId}
+          projectName={activeProject?.project_name}
+          projectPrefix={activeProject?.issue_prefix}
+          onNotify={showToast}
           onClose={() => dispatch({ type: 'SELECT_ISSUE', issueKey: null })}
           onUpdateIssue={mutations.updateIssue}
           onDeleteIssue={(key) => mutations.deleteIssues([key])}
@@ -619,6 +776,7 @@ export function BugasuraApp() {
 
       {ui.createIssueDefaults.open ? (
         <CreateIssueModal
+          key={workspaceScopeKey}
           statuses={statuses}
           sprints={sprints}
           members={members}
@@ -634,10 +792,10 @@ export function BugasuraApp() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-5 right-5 z-50 inline-flex items-center gap-2 rounded-md bg-[#172B4D] px-4 py-2.5 text-sm font-medium text-white shadow-lg"
+          className="fixed bottom-[76px] lg:bottom-5 left-4 right-4 sm:left-auto sm:right-5 z-50 inline-flex items-center gap-2 rounded-md bg-[#172B4D] px-4 py-2.5 text-sm font-medium text-white shadow-lg"
         >
-          <CheckCircle2 className="h-4 w-4 text-[#4BCE97]" aria-hidden="true" />
-          <span>{toast}</span>
+          <CheckCircle2 className="h-4 w-4 text-[#4BCE97] shrink-0" aria-hidden="true" />
+          <span className="truncate">{toast}</span>
         </div>
       ) : null}
     </WorkspaceShell>

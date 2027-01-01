@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState, type FormEvent } from 'react';
-import { Folder, MessageSquare, Pencil, Plus, Reply, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Folder, MessageSquare, Pencil, Plus, Reply, Trash2, X } from 'lucide-react';
 import {
   buildCommentTree,
   flattenFolders,
@@ -17,11 +17,14 @@ import type {
   BugasuraRequirement,
   CommentTreeNode,
 } from '@/lib/types';
+import { CustomSelect } from './custom-select';
 import { AvatarCircle, InlineErrorBanner } from './issue-icons';
 
 interface RequirementsViewProps {
   requirements: BugasuraRequirement[];
   folders: BugasuraFolder[];
+  loading?: boolean;
+  projectName?: string;
   commentsByReq: Record<number, BugasuraComment[]>;
   loadingCommentsFor: number | null;
   onLoadComments: (requirementId: number) => void;
@@ -56,6 +59,8 @@ const PRIORITIES = ['P0', 'P1', 'P2', 'P3'];
 export function RequirementsView({
   requirements,
   folders,
+  loading = false,
+  projectName,
   commentsByReq,
   loadingCommentsFor,
   onLoadComments,
@@ -70,6 +75,7 @@ export function RequirementsView({
   const [selectedId, setSelectedId] = useState<number | null>(
     requirements[0]?.requirement_id || null
   );
+  const [mobileShowingDetail, setMobileShowingDetail] = useState(false);
   const [folderFilter, setFolderFilter] = useState<string>('all');
   const [createOpen, setCreateOpen] = useState(false);
 
@@ -112,6 +118,7 @@ export function RequirementsView({
 
   const selectRequirement = (req: BugasuraRequirement) => {
     setSelectedId(req.requirement_id);
+    setMobileShowingDetail(true);
     setEditTitle(req.title || '');
     setEditDetails(req.details || '');
     setEditPriority(req.priority || 'P2');
@@ -183,6 +190,7 @@ export function RequirementsView({
     } else {
       setConfirmDeleteReq(false);
       setSelectedId(null);
+      setMobileShowingDetail(false);
     }
   };
 
@@ -387,17 +395,26 @@ export function RequirementsView({
 
   return (
     <div className="flex flex-1 min-h-0 flex-col md:flex-row overflow-hidden bg-white">
-      {/* Left requirement list pane */}
-      <aside className="flex w-full md:w-[320px] shrink-0 flex-col border-b md:border-b-0 md:border-r border-[#E2E5E9] bg-[#FAFBFC] max-h-[42vh] md:max-h-none">
+      {/* Left requirement list pane (full-screen master view on mobile) */}
+      <aside
+        className={`${
+          mobileShowingDetail ? 'hidden md:flex' : 'flex'
+        } flex-1 md:flex-none w-full md:w-[320px] shrink-0 flex-col md:border-r border-[#E2E5E9] bg-[#FAFBFC] min-h-0`}
+      >
         <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-[#EBECF0]">
-          <h1 className="text-sm font-bold text-[#172B4D]">Requirements</h1>
+          <div className="min-w-0">
+            <h1 className="text-sm font-bold text-[#172B4D] truncate">Requirements</h1>
+            {projectName ? (
+              <p className="text-[11px] text-[#626F86] truncate">{projectName}</p>
+            ) : null}
+          </div>
           <button
             type="button"
             onClick={() => {
               setNewFolderId(flatFolders[0]?.id || 0);
               setCreateOpen(true);
             }}
-            className="inline-flex items-center gap-1 rounded-md bg-[#0C66E4] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#0055CC] cursor-pointer"
+            className="inline-flex min-h-[36px] items-center gap-1 rounded-md bg-[#0C66E4] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0055CC] shrink-0 cursor-pointer"
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
             <span>New</span>
@@ -411,25 +428,33 @@ export function RequirementsView({
             </label>
             <div className="flex items-center gap-1.5">
               <Folder className="h-3.5 w-3.5 text-[#626F86] shrink-0" aria-hidden="true" />
-              <select
+              <CustomSelect
                 id="req-folder-filter"
+                ariaLabel="Filter by folder"
                 value={folderFilter}
-                onChange={(e) => setFolderFilter(e.target.value)}
-                className="w-full rounded border border-[#DFE1E6] bg-white px-2 py-1 text-xs text-[#172B4D] focus:border-[#0C66E4] focus:outline-none"
-              >
-                <option value="all">All folders</option>
-                {flatFolders.map((f) => (
-                  <option key={f.id} value={String(f.id)}>
-                    {`${'— '.repeat(f.depth)}${f.name}`}
-                  </option>
-                ))}
-              </select>
+                options={[
+                  { value: 'all', label: 'All folders' },
+                  ...flatFolders.map((f) => ({
+                    value: String(f.id),
+                    label: `${'— '.repeat(f.depth)}${f.name}`,
+                  })),
+                ]}
+                onChange={setFolderFilter}
+                size="xs"
+                className="flex-1 min-w-0"
+              />
             </div>
           </div>
         ) : null}
 
         <div className="board-scroll flex-1 overflow-y-auto divide-y divide-[#EBECF0]">
-          {filtered.length === 0 ? (
+          {loading && requirements.length === 0 ? (
+            <div className="p-3 space-y-2 animate-pulse">
+              {[1, 2, 3].map((idx) => (
+                <div key={idx} className="h-14 rounded-md bg-[#EBECF0]" />
+              ))}
+            </div>
+          ) : filtered.length === 0 ? (
             <div className="p-6 text-center text-xs text-[#626F86]">
               No requirements in this folder yet.
             </div>
@@ -441,7 +466,7 @@ export function RequirementsView({
                   key={req.requirement_id}
                   type="button"
                   onClick={() => selectRequirement(req)}
-                  className={`block w-full px-4 py-3 text-left transition-colors cursor-pointer ${
+                  className={`block w-full px-4 py-3.5 md:py-3 text-left transition-colors cursor-pointer ${
                     active ? 'bg-[#E9F2FF]' : 'hover:bg-[#F1F2F4]'
                   }`}
                 >
@@ -471,7 +496,20 @@ export function RequirementsView({
       </aside>
 
       {/* Right detail & threaded comments pane */}
-      <div className="board-scroll flex-1 overflow-y-auto p-5 lg:p-8 bg-white">
+      <div
+        className={`${
+          mobileShowingDetail ? 'flex' : 'hidden md:flex'
+        } board-scroll flex-1 flex-col overflow-y-auto p-4 sm:p-5 lg:p-8 bg-white`}
+      >
+        <button
+          type="button"
+          onClick={() => setMobileShowingDetail(false)}
+          className="md:hidden mb-3 inline-flex min-h-[44px] self-start items-center gap-1.5 rounded-md px-2 -ml-2 text-sm font-semibold text-[#0C66E4] hover:bg-[#E9F2FF] cursor-pointer"
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          <span>Back to requirements</span>
+        </button>
+
         {error ? (
           <div className="mb-4 max-w-3xl">
             <InlineErrorBanner message={error} onDismiss={() => setError(null)} />
@@ -504,12 +542,12 @@ export function RequirementsView({
                     </>
                   ) : null}
                 </div>
-                <input
-                  type="text"
+                <textarea
+                  rows={2}
                   value={editTitle}
                   onChange={(e) => setEditTitle(e.target.value)}
                   aria-label="Requirement title"
-                  className="w-full rounded-md border border-transparent -mx-2 px-2 py-1 text-xl font-bold text-[#172B4D] hover:bg-[#F7F8F9] focus:border-[#0C66E4] focus:bg-white focus:outline-none"
+                  className="w-full resize-none rounded-md border border-transparent -mx-2 px-2 py-1 text-lg sm:text-xl font-bold leading-snug text-[#172B4D] hover:bg-[#F7F8F9] focus:border-[#0C66E4] focus:bg-white focus:outline-none"
                 />
               </div>
 
@@ -549,35 +587,30 @@ export function RequirementsView({
                 <label htmlFor="req-priority" className="block text-[11px] font-bold text-[#626F86] mb-1">
                   Priority
                 </label>
-                <select
+                <CustomSelect
                   id="req-priority"
+                  ariaLabel="Requirement priority"
                   value={editPriority}
-                  onChange={(e) => setEditPriority(e.target.value)}
-                  className="w-full rounded-md border border-[#DFE1E6] bg-white px-2.5 py-1.5 text-xs font-medium text-[#172B4D]"
-                >
-                  {PRIORITIES.map((p) => (
-                    <option key={p} value={p}>
-                      {p}
-                    </option>
-                  ))}
-                </select>
+                  options={PRIORITIES.map((p) => ({ value: p, label: p }))}
+                  onChange={setEditPriority}
+                  size="sm"
+                />
               </div>
               <div>
                 <label htmlFor="req-severity" className="block text-[11px] font-bold text-[#626F86] mb-1">
                   Severity
                 </label>
-                <select
+                <CustomSelect
                   id="req-severity"
+                  ariaLabel="Requirement severity"
                   value={editSeverity}
-                  onChange={(e) => setEditSeverity(e.target.value)}
-                  className="w-full rounded-md border border-[#DFE1E6] bg-white px-2.5 py-1.5 text-xs font-medium text-[#172B4D]"
-                >
-                  {ISSUE_SEVERITIES.map((s) => (
-                    <option key={s} value={s}>
-                      {formatSeverityLabel(s)}
-                    </option>
-                  ))}
-                </select>
+                  options={ISSUE_SEVERITIES.map((s) => ({
+                    value: s,
+                    label: formatSeverityLabel(s),
+                  }))}
+                  onChange={setEditSeverity}
+                  size="sm"
+                />
               </div>
               <div>
                 <label htmlFor="req-tags" className="block text-[11px] font-bold text-[#626F86] mb-1">
@@ -663,13 +696,13 @@ export function RequirementsView({
       {/* Create Requirement modal */}
       {createOpen ? (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#091E42]/45 p-4"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#091E42]/45 p-0 sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="create-req-title"
         >
-          <div className="w-full max-w-lg rounded-lg border border-[#E2E5E9] bg-white shadow-xl">
-            <div className="flex items-center justify-between border-b border-[#EBECF0] px-5 py-4">
+          <div className="flex max-h-[92dvh] w-full sm:max-w-lg flex-col rounded-t-xl sm:rounded-lg border border-[#E2E5E9] bg-white shadow-xl overflow-hidden pb-safe">
+            <div className="flex items-center justify-between border-b border-[#EBECF0] px-5 py-3.5 shrink-0">
               <h2 id="create-req-title" className="text-base font-bold text-[#172B4D]">
                 New requirement
               </h2>
@@ -677,12 +710,12 @@ export function RequirementsView({
                 type="button"
                 onClick={() => setCreateOpen(false)}
                 aria-label="Close modal"
-                className="rounded p-1 text-[#626F86] hover:bg-[#F1F2F4] cursor-pointer"
+                className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-md text-[#626F86] hover:bg-[#F1F2F4] cursor-pointer"
               >
-                <X className="h-4 w-4" aria-hidden="true" />
+                <X className="h-5 w-5" aria-hidden="true" />
               </button>
             </div>
-            <form onSubmit={handleCreate} className="p-5 space-y-4">
+            <form onSubmit={handleCreate} className="overflow-y-auto p-5 space-y-4">
               <div>
                 <label htmlFor="new-req-title" className="block text-xs font-semibold text-[#44546F] mb-1">
                   Title
@@ -715,56 +748,47 @@ export function RequirementsView({
                   <label htmlFor="new-req-folder" className="block text-xs font-semibold text-[#44546F] mb-1">
                     Folder
                   </label>
-                  <select
+                  <CustomSelect
                     id="new-req-folder"
-                    value={newFolderId}
-                    onChange={(e) => setNewFolderId(Number(e.target.value))}
-                    className="w-full rounded-md border border-[#CFD5DC] bg-white px-2.5 py-2 text-xs text-[#172B4D]"
-                  >
-                    {flatFolders.length === 0 ? (
-                      <option value={0}>No folder available</option>
-                    ) : (
-                      flatFolders.map((f) => (
-                        <option key={f.id} value={f.id}>
-                          {f.name}
-                        </option>
-                      ))
-                    )}
-                  </select>
+                    ariaLabel="Requirement folder"
+                    value={String(newFolderId)}
+                    options={
+                      flatFolders.length === 0
+                        ? [{ value: '0', label: 'No folder available', disabled: true }]
+                        : flatFolders.map((f) => ({ value: String(f.id), label: f.name }))
+                    }
+                    onChange={(val) => setNewFolderId(Number(val))}
+                    size="sm"
+                  />
                 </div>
                 <div>
                   <label htmlFor="new-req-priority" className="block text-xs font-semibold text-[#44546F] mb-1">
                     Priority
                   </label>
-                  <select
+                  <CustomSelect
                     id="new-req-priority"
+                    ariaLabel="New requirement priority"
                     value={newPriority}
-                    onChange={(e) => setNewPriority(e.target.value)}
-                    className="w-full rounded-md border border-[#CFD5DC] bg-white px-2.5 py-2 text-xs text-[#172B4D]"
-                  >
-                    {PRIORITIES.map((p) => (
-                      <option key={p} value={p}>
-                        {p}
-                      </option>
-                    ))}
-                  </select>
+                    options={PRIORITIES.map((p) => ({ value: p, label: p }))}
+                    onChange={setNewPriority}
+                    size="sm"
+                  />
                 </div>
                 <div>
                   <label htmlFor="new-req-severity" className="block text-xs font-semibold text-[#44546F] mb-1">
                     Severity
                   </label>
-                  <select
+                  <CustomSelect
                     id="new-req-severity"
+                    ariaLabel="New requirement severity"
                     value={newSeverity}
-                    onChange={(e) => setNewSeverity(e.target.value)}
-                    className="w-full rounded-md border border-[#CFD5DC] bg-white px-2.5 py-2 text-xs text-[#172B4D]"
-                  >
-                    {ISSUE_SEVERITIES.map((s) => (
-                      <option key={s} value={s}>
-                        {formatSeverityLabel(s)}
-                      </option>
-                    ))}
-                  </select>
+                    options={ISSUE_SEVERITIES.map((s) => ({
+                      value: s,
+                      label: formatSeverityLabel(s),
+                    }))}
+                    onChange={setNewSeverity}
+                    size="sm"
+                  />
                 </div>
               </div>
               <div>

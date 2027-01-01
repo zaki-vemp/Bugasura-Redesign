@@ -50,6 +50,26 @@ export const SAMPLE_USERS: BugasuraUser[] = [
   },
 ];
 
+export const SAMPLE_NOVA_USERS: BugasuraUser[] = [
+  SAMPLE_CURRENT_USER,
+  {
+    user_id: 3102,
+    name: 'Priya Nair',
+    email_id: 'priya.nair@nova.dev',
+    is_admin: 1,
+    is_invitation_accepted: 1,
+    account_active: 1,
+  },
+  {
+    user_id: 3103,
+    name: 'Marcus Chen',
+    email_id: 'marcus.chen@nova.dev',
+    is_admin: 0,
+    is_invitation_accepted: 1,
+    account_active: 1,
+  },
+];
+
 export const SAMPLE_TEAMS: BugasuraTeam[] = [
   {
     team_id: 1001,
@@ -58,6 +78,15 @@ export const SAMPLE_TEAMS: BugasuraTeam[] = [
     owner_email_id: 'maya.patel@acme.dev',
     team_members_count: 4,
     plan: 'PRO',
+    statuses: DEFAULT_STATUSES,
+  },
+  {
+    team_id: 1002,
+    team_name: 'Nova Platform',
+    owner_name: 'Priya Nair',
+    owner_email_id: 'priya.nair@nova.dev',
+    team_members_count: 3,
+    plan: 'ENTERPRISE',
     statuses: DEFAULT_STATUSES,
   },
 ];
@@ -84,6 +113,32 @@ export const SAMPLE_PROJECTS: BugasuraProject[] = [
     status: 'ACTIVE',
   },
 ];
+
+export const SAMPLE_PROJECTS_BY_TEAM: Record<number, BugasuraProject[]> = {
+  1001: SAMPLE_PROJECTS,
+  1002: [
+    {
+      project_id: 2101,
+      project_name: 'Core API Gateway',
+      issue_prefix: 'API',
+      platform_type: 'Backend',
+      platform: 'Cloud',
+      team_id: 1002,
+      team_name: 'Nova Platform',
+      status: 'ACTIVE',
+    },
+    {
+      project_id: 2102,
+      project_name: 'Partner Portal',
+      issue_prefix: 'PRT',
+      platform_type: 'Web',
+      platform: 'Desktop',
+      team_id: 1002,
+      team_name: 'Nova Platform',
+      status: 'ACTIVE',
+    },
+  ],
+};
 
 export const SAMPLE_SPRINTS: BugasuraSprint[] = [
   {
@@ -334,6 +389,30 @@ export const SAMPLE_ISSUE_COMMENTS: Record<number, BugasuraComment[]> = {
       is_system_comment: 0,
     },
   ],
+  6101: [
+    {
+      comment_id: 9301,
+      issue_key: 6101,
+      comment: 'Verified on iPhone 15 Pro running iOS 18.2 — scanner freezes after switching from background.',
+      creator_id: 3003,
+      creator_name: 'Rina Sato',
+      created_date: '2026-12-29 10:15:00',
+      is_public_comment: 1,
+      is_system_comment: 0,
+    },
+  ],
+  6201: [
+    {
+      comment_id: 9401,
+      issue_key: 6201,
+      comment: 'Burst traffic above 800 req/s hits the sliding window race condition in Redis Lua script.',
+      creator_id: 3102,
+      creator_name: 'Priya Nair',
+      created_date: '2026-12-30 09:20:00',
+      is_public_comment: 1,
+      is_system_comment: 0,
+    },
+  ],
 };
 
 export const SAMPLE_ATTACHMENTS: Record<number, BugasuraAttachment[]> = {
@@ -453,4 +532,371 @@ export const SAMPLE_REQUIREMENT_COMMENTS: Record<number, BugasuraComment[]> = {
       parent_comment_id: null,
     },
   ],
+};
+
+export interface SampleProjectBundle {
+  teamId: number;
+  projectId: number;
+  sprints: BugasuraSprint[];
+  issues: BugasuraIssue[];
+  members: BugasuraUser[];
+  teamMembers: BugasuraUser[];
+  folders: BugasuraFolder[];
+  requirements: BugasuraRequirement[];
+}
+
+export const SAMPLE_PROJECT_BUNDLES: Record<number, SampleProjectBundle> = {
+  // Acme Engineering -> Checkout Web App (CHK)
+  2001: {
+    teamId: 1001,
+    projectId: 2001,
+    sprints: SAMPLE_SPRINTS,
+    issues: SAMPLE_ISSUES,
+    members: SAMPLE_USERS,
+    teamMembers: SAMPLE_USERS,
+    folders: SAMPLE_FOLDERS,
+    requirements: SAMPLE_REQUIREMENTS,
+  },
+
+  // Acme Engineering -> Merchant Mobile (MOB)
+  2002: {
+    teamId: 1001,
+    projectId: 2002,
+    sprints: [
+      {
+        sprint_id: 4101,
+        sprint_name: 'Mobile Sprint 9 · POS Scanner',
+        project_id: 2002,
+        team_id: 1001,
+        start_date: '2026-12-20',
+        end_date: '2027-01-03',
+        duration: 14,
+        sprint_status: 'IN PROGRESS',
+      },
+      {
+        sprint_id: 4102,
+        sprint_name: 'Mobile Sprint 10 · Offline Sync',
+        project_id: 2002,
+        team_id: 1001,
+        start_date: '2027-01-04',
+        end_date: '2027-01-18',
+        duration: 14,
+        sprint_status: 'SCHEDULED',
+      },
+    ],
+    issues: [
+      {
+        issue_key: 6101,
+        issue_id: 'MOB-201',
+        summary: 'Barcode scanner camera preview freezes after returning from background',
+        description:
+          'Opening the iOS app switcher while scanning inventory and returning leaves the AVFoundation camera surface paused until the screen is reopened.',
+        status: 'New',
+        issue_type: 'BUG',
+        tags: 'iOS,Camera,POS',
+        severity: 'CRITICAL',
+        device_name: 'iPhone 15 Pro',
+        os_name: 'iOS',
+        os_version: '18.2',
+        platform_type: 'Apps',
+        platform: 'iOS',
+        creator_id: 3003,
+        creator_name: 'Rina Sato',
+        created_date: '2026-12-29 09:40:00',
+        last_modified_date: '2026-12-30 11:10:00',
+        sprint_id: 4101,
+        sprint_name: 'Mobile Sprint 9 · POS Scanner',
+        project_id: 2002,
+        project_name: 'Merchant Mobile',
+        assignees: [SAMPLE_USERS[3]],
+      },
+      {
+        issue_key: 6102,
+        issue_id: 'MOB-202',
+        summary: 'Add haptic confirmation when Tap-to-Pay succeeds',
+        description:
+          'Merchants in loud retail environments cannot hear the chime; trigger medium impact haptic feedback on payment approval.',
+        status: 'In Progress',
+        issue_type: 'IMPROVEMENT',
+        tags: 'Payments,Haptics',
+        severity: 'MEDIUM',
+        creator_id: 3001,
+        creator_name: 'Maya Patel',
+        created_date: '2026-12-28 14:15:00',
+        last_modified_date: '2026-12-29 16:00:00',
+        sprint_id: 4101,
+        sprint_name: 'Mobile Sprint 9 · POS Scanner',
+        project_id: 2002,
+        project_name: 'Merchant Mobile',
+        assignees: [SAMPLE_USERS[0], SAMPLE_USERS[2]],
+      },
+      {
+        issue_key: 6103,
+        issue_id: 'MOB-203',
+        summary: 'Offline receipt queue drops logo header on thermal print',
+        description:
+          'Cached receipts printed while offline omit the store monogram image and print a blank top block.',
+        status: 'To Do',
+        issue_type: 'BUG',
+        tags: 'Offline,Printing',
+        severity: 'HIGH',
+        creator_id: 3002,
+        creator_name: 'Devon Brooks',
+        created_date: '2026-12-27 10:30:00',
+        last_modified_date: '2026-12-27 10:30:00',
+        sprint_id: 4102,
+        sprint_name: 'Mobile Sprint 10 · Offline Sync',
+        project_id: 2002,
+        project_name: 'Merchant Mobile',
+        assignees: [SAMPLE_USERS[1]],
+      },
+      {
+        issue_key: 6104,
+        issue_id: 'MOB-204',
+        summary: 'Support biometric re-auth for daily cash drawer closeout',
+        description: 'Require Face ID or Touch ID before finalizing end-of-day shift reconciliation.',
+        status: 'Fixed',
+        issue_type: 'NEW FEATURE',
+        tags: 'Security,Biometrics',
+        severity: 'MEDIUM',
+        creator_id: 3001,
+        creator_name: 'Maya Patel',
+        created_date: '2026-12-21 12:00:00',
+        last_modified_date: '2026-12-28 17:45:00',
+        sprint_id: 4101,
+        sprint_name: 'Mobile Sprint 9 · POS Scanner',
+        project_id: 2002,
+        project_name: 'Merchant Mobile',
+        assignees: [SAMPLE_USERS[3]],
+      },
+    ],
+    members: [SAMPLE_USERS[0], SAMPLE_USERS[2], SAMPLE_USERS[3]],
+    teamMembers: SAMPLE_USERS,
+    folders: [
+      { id: 9101, name: 'POS Hardware & Camera', parent_id: null, children: [] },
+      { id: 9102, name: 'Offline Mode', parent_id: null, children: [] },
+    ],
+    requirements: [
+      {
+        requirement_id: 7101,
+        app_id: 2002,
+        folder_id: 9101,
+        title: 'Automatic camera session resume on foreground',
+        details:
+          'When Merchant Mobile returns from background state, active scanner views must rebind the camera session within 300ms without user intervention.',
+        source: 'CUSTOM',
+        priority: 'P0',
+        severity: 'CRITICAL',
+        tags: 'iOS,Camera',
+        creator_id: 3003,
+        creator_name: 'Rina Sato',
+        created_date: '2026-12-20 11:00:00',
+        last_modified: '2026-12-29 10:00:00',
+      },
+      {
+        requirement_id: 7102,
+        app_id: 2002,
+        folder_id: 9102,
+        title: 'Offline receipt persistence up to 72 hours',
+        details:
+          'Queued POS transactions and branding assets must survive app restarts and flush idempotently when connectivity returns.',
+        source: 'CUSTOM',
+        priority: 'P1',
+        severity: 'HIGH',
+        tags: 'Offline,Sync',
+        creator_id: 3002,
+        creator_name: 'Devon Brooks',
+        created_date: '2026-12-22 15:20:00',
+        last_modified: '2026-12-28 09:40:00',
+      },
+    ],
+  },
+
+  // Nova Platform -> Core API Gateway (API)
+  2101: {
+    teamId: 1002,
+    projectId: 2101,
+    sprints: [
+      {
+        sprint_id: 4201,
+        sprint_name: 'Q1 Platform · Rate Limiter v2',
+        project_id: 2101,
+        team_id: 1002,
+        start_date: '2026-12-18',
+        end_date: '2027-01-05',
+        duration: 18,
+        sprint_status: 'IN PROGRESS',
+      },
+    ],
+    issues: [
+      {
+        issue_key: 6201,
+        issue_id: 'API-301',
+        summary: 'Sliding-window rate limiter returns 429 early under burst traffic',
+        description:
+          'Clients sending parallel batch requests within the same 50ms bucket receive premature 429 responses even when remaining quota headers show >200.',
+        status: 'In Progress',
+        issue_type: 'BUG',
+        tags: 'Gateway,Redis,RateLimit',
+        severity: 'CRITICAL',
+        os_name: 'Linux',
+        os_version: 'Ubuntu 24.04',
+        platform_type: 'Backend',
+        platform: 'Cloud',
+        creator_id: 3102,
+        creator_name: 'Priya Nair',
+        created_date: '2026-12-29 08:10:00',
+        last_modified_date: '2026-12-30 14:30:00',
+        sprint_id: 4201,
+        sprint_name: 'Q1 Platform · Rate Limiter v2',
+        project_id: 2101,
+        project_name: 'Core API Gateway',
+        assignees: [SAMPLE_NOVA_USERS[1], SAMPLE_NOVA_USERS[2]],
+      },
+      {
+        issue_key: 6202,
+        issue_id: 'API-302',
+        summary: 'Emit OpenTelemetry traceparent on upstream webhook retries',
+        description:
+          'Include W3C traceparent headers on retried webhook deliveries so downstream teams can correlate latency spikes.',
+        status: 'To Do',
+        issue_type: 'NEW FEATURE',
+        tags: 'Observability,Webhooks',
+        severity: 'MEDIUM',
+        creator_id: 3103,
+        creator_name: 'Marcus Chen',
+        created_date: '2026-12-28 13:45:00',
+        last_modified_date: '2026-12-28 13:45:00',
+        sprint_id: 4201,
+        sprint_name: 'Q1 Platform · Rate Limiter v2',
+        project_id: 2101,
+        project_name: 'Core API Gateway',
+        assignees: [SAMPLE_NOVA_USERS[2]],
+      },
+      {
+        issue_key: 6203,
+        issue_id: 'API-303',
+        summary: 'Rotate JWKS cache automatically on unknown kid header',
+        description:
+          'Force a background JWKS refresh (rate-limited to 1/min) when a signed JWT presents a key ID not yet in memory.',
+        status: 'In Review',
+        issue_type: 'IMPROVEMENT',
+        tags: 'Auth,JWT',
+        severity: 'HIGH',
+        creator_id: 3001,
+        creator_name: 'Maya Patel',
+        created_date: '2026-12-26 11:00:00',
+        last_modified_date: '2026-12-30 10:15:00',
+        sprint_id: 4201,
+        sprint_name: 'Q1 Platform · Rate Limiter v2',
+        project_id: 2101,
+        project_name: 'Core API Gateway',
+        assignees: [SAMPLE_NOVA_USERS[0]],
+      },
+    ],
+    members: SAMPLE_NOVA_USERS,
+    teamMembers: SAMPLE_NOVA_USERS,
+    folders: [{ id: 9201, name: 'Traffic & Security', parent_id: null, children: [] }],
+    requirements: [
+      {
+        requirement_id: 7201,
+        app_id: 2101,
+        folder_id: 9201,
+        title: 'Atomic per-tenant token bucket enforcement',
+        details:
+          'Rate limiting checks must execute atomically in Redis and return accurate X-RateLimit-Remaining and Retry-After headers under 10k RPS.',
+        source: 'CUSTOM',
+        priority: 'P0',
+        severity: 'CRITICAL',
+        tags: 'Gateway,SLA',
+        creator_id: 3102,
+        creator_name: 'Priya Nair',
+        created_date: '2026-12-18 09:00:00',
+        last_modified: '2026-12-30 09:30:00',
+      },
+    ],
+  },
+
+  // Nova Platform -> Partner Portal (PRT)
+  2102: {
+    teamId: 1002,
+    projectId: 2102,
+    sprints: [
+      {
+        sprint_id: 4301,
+        sprint_name: 'Portal Sprint 4 · Key Rotation',
+        project_id: 2102,
+        team_id: 1002,
+        start_date: '2026-12-22',
+        end_date: '2027-01-08',
+        duration: 17,
+        sprint_status: 'IN PROGRESS',
+      },
+    ],
+    issues: [
+      {
+        issue_key: 6301,
+        issue_id: 'PRT-108',
+        summary: 'API key copy button fails inside Safari iframe sandbox',
+        description:
+          'Fallback copy flow should use a temporary selection when navigator.clipboard.writeText is blocked.',
+        status: 'New',
+        issue_type: 'BUG',
+        tags: 'Portal,Clipboard',
+        severity: 'HIGH',
+        browser_name: 'Safari',
+        os_name: 'macOS',
+        creator_id: 3102,
+        creator_name: 'Priya Nair',
+        created_date: '2026-12-29 17:10:00',
+        last_modified_date: '2026-12-29 17:10:00',
+        sprint_id: 4301,
+        sprint_name: 'Portal Sprint 4 · Key Rotation',
+        project_id: 2102,
+        project_name: 'Partner Portal',
+        assignees: [SAMPLE_NOVA_USERS[2]],
+      },
+      {
+        issue_key: 6302,
+        issue_id: 'PRT-109',
+        summary: 'Export monthly webhook delivery CSV per environment',
+        description:
+          'Partners need separate CSV exports for Sandbox and Production webhook delivery logs.',
+        status: 'To Do',
+        issue_type: 'NEW FEATURE',
+        tags: 'Exports,Analytics',
+        severity: 'LOW',
+        creator_id: 3103,
+        creator_name: 'Marcus Chen',
+        created_date: '2026-12-27 12:20:00',
+        last_modified_date: '2026-12-27 12:20:00',
+        sprint_id: 4301,
+        sprint_name: 'Portal Sprint 4 · Key Rotation',
+        project_id: 2102,
+        project_name: 'Partner Portal',
+        assignees: [SAMPLE_NOVA_USERS[1]],
+      },
+    ],
+    members: SAMPLE_NOVA_USERS,
+    teamMembers: SAMPLE_NOVA_USERS,
+    folders: [{ id: 9301, name: 'Partner Self-Service', parent_id: null, children: [] }],
+    requirements: [
+      {
+        requirement_id: 7301,
+        app_id: 2102,
+        folder_id: 9301,
+        title: 'Dual-key zero-downtime secret rotation',
+        details:
+          'Partners must be able to keep up to two active API keys simultaneously for 7 days during credential rotation.',
+        source: 'CUSTOM',
+        priority: 'P1',
+        severity: 'HIGH',
+        tags: 'Security,Keys',
+        creator_id: 3102,
+        creator_name: 'Priya Nair',
+        created_date: '2026-12-22 10:00:00',
+        last_modified: '2026-12-29 12:00:00',
+      },
+    ],
+  },
 };

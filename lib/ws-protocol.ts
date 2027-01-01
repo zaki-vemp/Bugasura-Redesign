@@ -1,4 +1,11 @@
 export type WsActionName =
+  | 'teams.list'
+  | 'projects.list'
+  | 'issues.list'
+  | 'issues.assignees.batch'
+  | 'sprints.list'
+  | 'members.list'
+  | 'folders.list'
   | 'workspace.get'
   | 'project.get'
   | 'requirements.get'
@@ -25,6 +32,9 @@ export type WsActionName =
   | 'req.comment.delete';
 
 export type WsChannel =
+  | { scope: 'issues'; teamId: number; projectId: number }
+  | { scope: 'sprints'; teamId: number; projectId: number }
+  | { scope: 'members'; teamId: number; projectId: number }
   | { scope: 'project'; teamId: number; projectId: number }
   | { scope: 'requirements'; teamId: number; projectId: number }
   | { scope: 'issue_meta'; teamId: number; projectId: number; issueKey: number }
@@ -43,6 +53,13 @@ export type WsServerMessage =
   | { type: 'pong'; ts: number };
 
 const ALLOWED_ACTIONS = new Set<WsActionName>([
+  'teams.list',
+  'projects.list',
+  'issues.list',
+  'issues.assignees.batch',
+  'sprints.list',
+  'members.list',
+  'folders.list',
   'workspace.get',
   'project.get',
   'requirements.get',
@@ -79,6 +96,9 @@ export function isValidChannel(raw: unknown): raw is WsChannel {
   if (!isPositiveInt(ch.teamId) || !isPositiveInt(ch.projectId)) return false;
 
   switch (ch.scope) {
+    case 'issues':
+    case 'sprints':
+    case 'members':
     case 'project':
     case 'requirements':
       return true;
@@ -93,6 +113,12 @@ export function isValidChannel(raw: unknown): raw is WsChannel {
 
 export function buildChannelKey(channel: WsChannel): string {
   switch (channel.scope) {
+    case 'issues':
+      return `issues:${channel.teamId}:${channel.projectId}`;
+    case 'sprints':
+      return `sprints:${channel.teamId}:${channel.projectId}`;
+    case 'members':
+      return `members:${channel.teamId}:${channel.projectId}`;
     case 'project':
       return `project:${channel.teamId}:${channel.projectId}`;
     case 'requirements':

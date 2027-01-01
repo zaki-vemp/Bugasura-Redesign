@@ -53,10 +53,13 @@ function buildAuthHeader(session: Pick<ServerSession, 'scheme' | 'token'>): stri
   return `${session.scheme} ${session.token}`;
 }
 
+const UPSTREAM_TIMEOUT_MS = 12_000;
+
 export async function bugasuraGet<T = Record<string, unknown>>(
   session: Pick<ServerSession, 'scheme' | 'token'>,
   path: string,
-  params?: Record<string, string | number | undefined | null>
+  params?: Record<string, string | number | undefined | null>,
+  timeoutMs = UPSTREAM_TIMEOUT_MS
 ): Promise<BugasuraResult<T>> {
   if (!ALLOWED_GET_PATHS.has(path)) {
     return { ok: false, status: 400, error: 'Unsupported endpoint.' };
@@ -79,6 +82,7 @@ export async function bugasuraGet<T = Record<string, unknown>>(
         Accept: 'application/json',
       },
       cache: 'no-store',
+      signal: AbortSignal.timeout(timeoutMs),
     });
 
     const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
@@ -93,15 +97,21 @@ export async function bugasuraGet<T = Record<string, unknown>>(
     }
 
     return { ok: true, status: res.status, data: (body || {}) as T & { message?: string } };
-  } catch {
-    return { ok: false, status: 502, error: 'Unable to reach Bugasura API.' };
+  } catch (err) {
+    const isTimeout = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
+    return {
+      ok: false,
+      status: isTimeout ? 504 : 502,
+      error: isTimeout ? 'Bugasura API request timed out.' : 'Unable to reach Bugasura API.',
+    };
   }
 }
 
 export async function bugasuraPostForm<T = Record<string, unknown>>(
   session: Pick<ServerSession, 'scheme' | 'token'>,
   path: string,
-  fields: Record<string, string | number | undefined | null>
+  fields: Record<string, string | number | undefined | null>,
+  timeoutMs = UPSTREAM_TIMEOUT_MS
 ): Promise<BugasuraResult<T>> {
   if (!ALLOWED_POST_PATHS.has(path)) {
     return { ok: false, status: 400, error: 'Unsupported endpoint.' };
@@ -124,6 +134,7 @@ export async function bugasuraPostForm<T = Record<string, unknown>>(
       },
       body: form,
       cache: 'no-store',
+      signal: AbortSignal.timeout(timeoutMs),
     });
 
     const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
@@ -138,8 +149,13 @@ export async function bugasuraPostForm<T = Record<string, unknown>>(
     }
 
     return { ok: true, status: res.status, data: (body || {}) as T & { message?: string } };
-  } catch {
-    return { ok: false, status: 502, error: 'Unable to reach Bugasura API.' };
+  } catch (err) {
+    const isTimeout = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
+    return {
+      ok: false,
+      status: isTimeout ? 504 : 502,
+      error: isTimeout ? 'Bugasura API request timed out.' : 'Unable to reach Bugasura API.',
+    };
   }
 }
 

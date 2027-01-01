@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import type { AuthScheme } from '@/lib/types';
 import { InlineErrorBanner } from './issue-icons';
+import { OfflineBanner, PWAInstallButton } from './pwa-install-button';
 
 interface ConnectScreenProps {
   onConnect: (scheme: AuthScheme, token: string) => Promise<void>;
@@ -188,78 +189,85 @@ export function ConnectScreen({
   const displayCallbackUrl = oauthSetupCallback;
 
   return (
-    <div className="min-h-screen bg-[#F7F8F9] flex items-center justify-center p-4 sm:p-8">
-      <motion.div
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-        className="w-full max-w-[960px] grid grid-cols-1 lg:grid-cols-12 items-stretch rounded-xl border border-[#E2E5E9] bg-white overflow-hidden"
-      >
-        {/* Left column: clear product explanation */}
-        <section className="lg:col-span-6 bg-[#F7F8F9] p-8 sm:p-10 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-[#E2E5E9]">
-          <div>
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-8 w-8 items-center justify-center rounded-md bg-[#0C66E4] text-white">
-                <Columns3 className="h-4.5 w-4.5" aria-hidden="true" />
+    <div className="min-h-[100dvh] bg-[#F7F8F9] flex flex-col">
+      <OfflineBanner />
+      <div className="flex-1 flex items-center justify-center p-3 sm:p-8 pb-safe">
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
+          className="w-full max-w-[960px] grid grid-cols-1 lg:grid-cols-12 items-stretch rounded-xl border border-[#E2E5E9] bg-white overflow-hidden"
+        >
+          {/* Left column: compact brand header on mobile, full explanation on desktop */}
+          <section className="lg:col-span-6 bg-[#F7F8F9] px-5 py-4 sm:p-8 lg:p-10 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-[#E2E5E9]">
+            <div>
+              <div className="flex items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2.5">
+                  <div className="flex h-8 w-8 items-center justify-center rounded-md bg-[#0C66E4] text-white">
+                    <Columns3 className="h-4.5 w-4.5" aria-hidden="true" />
+                  </div>
+                  <span className="text-base sm:text-lg font-bold tracking-tight text-[#172B4D]">
+                    Bugasura Board
+                  </span>
+                </div>
+                <span className="lg:hidden text-[11px] font-medium text-[#626F86]">
+                  Mobile &amp; Web
+                </span>
               </div>
-              <span className="text-lg font-bold tracking-tight text-[#172B4D]">
-                Bugasura Board
-              </span>
+
+              <h1 className="hidden lg:block mt-8 text-[32px] font-bold leading-tight tracking-tight text-[#172B4D] text-balance">
+                A calmer, Jira-style workspace for Bugasura.
+              </h1>
+              <p className="mt-2 lg:mt-3 text-xs sm:text-sm lg:text-[15px] leading-relaxed text-[#44546F] max-w-md">
+                Connect your existing company account to triage bugs on a clean Kanban board, edit
+                issues directly, manage sprints, and handle threaded requirement comments.
+              </p>
+
+              <ul className="hidden lg:block mt-8 space-y-4">
+                <li className="flex items-start gap-3">
+                  <Columns3 className="mt-0.5 h-4 w-4 text-[#0C66E4] shrink-0" aria-hidden="true" />
+                  <div>
+                    <p className="text-sm font-semibold text-[#172B4D]">Workflow Kanban &amp; List</p>
+                    <p className="text-xs text-[#626F86] mt-0.5">
+                      Uses your team&apos;s real Bugasura workflow columns with drag-and-drop updates.
+                    </p>
+                  </div>
+                </li>
+                <li className="flex items-start gap-3">
+                  <FileText className="mt-0.5 h-4 w-4 text-[#0C66E4] shrink-0" aria-hidden="true" />
+                  <div>
+                    <p className="text-sm font-semibold text-[#172B4D]">Requirements &amp; Specs</p>
+                    <p className="text-xs text-[#626F86] mt-0.5">
+                      Browse, create, edit, and delete project requirements in a two-pane view.
+                    </p>
+                  </div>
+                </li>
+                <li className="flex items-start gap-3">
+                  <MessageSquare
+                    className="mt-0.5 h-4 w-4 text-[#0C66E4] shrink-0"
+                    aria-hidden="true"
+                  />
+                  <div>
+                    <p className="text-sm font-semibold text-[#172B4D]">Full Comment Controls</p>
+                    <p className="text-xs text-[#626F86] mt-0.5">
+                      Add, reply, edit, and delete issue or requirement comments cleanly.
+                    </p>
+                  </div>
+                </li>
+              </ul>
             </div>
 
-            <h1 className="mt-8 text-3xl sm:text-[32px] font-bold leading-tight tracking-tight text-[#172B4D] text-balance">
-              A calmer, Jira-style workspace for Bugasura.
-            </h1>
-            <p className="mt-3 text-[15px] leading-relaxed text-[#44546F] max-w-md">
-              Connect your existing company account to triage bugs on a clean Kanban board, edit
-              issues directly, manage sprints, and handle threaded requirement comments.
-            </p>
+            <div className="hidden lg:flex mt-10 pt-5 border-t border-[#E2E5E9] items-center gap-2 text-xs text-[#626F86]">
+              <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>
+                Your session is encrypted in an HTTP-only cookie and proxied server-side to
+                api.bugasura.io.
+              </span>
+            </div>
+          </section>
 
-            <ul className="mt-8 space-y-4">
-              <li className="flex items-start gap-3">
-                <Columns3 className="mt-0.5 h-4 w-4 text-[#0C66E4] shrink-0" aria-hidden="true" />
-                <div>
-                  <p className="text-sm font-semibold text-[#172B4D]">Workflow Kanban &amp; List</p>
-                  <p className="text-xs text-[#626F86] mt-0.5">
-                    Uses your team&apos;s real Bugasura workflow columns with drag-and-drop updates.
-                  </p>
-                </div>
-              </li>
-              <li className="flex items-start gap-3">
-                <FileText className="mt-0.5 h-4 w-4 text-[#0C66E4] shrink-0" aria-hidden="true" />
-                <div>
-                  <p className="text-sm font-semibold text-[#172B4D]">Requirements &amp; Specs</p>
-                  <p className="text-xs text-[#626F86] mt-0.5">
-                    Browse, create, edit, and delete project requirements in a two-pane view.
-                  </p>
-                </div>
-              </li>
-              <li className="flex items-start gap-3">
-                <MessageSquare
-                  className="mt-0.5 h-4 w-4 text-[#0C66E4] shrink-0"
-                  aria-hidden="true"
-                />
-                <div>
-                  <p className="text-sm font-semibold text-[#172B4D]">Full Comment Controls</p>
-                  <p className="text-xs text-[#626F86] mt-0.5">
-                    Add, reply, edit, and delete issue or requirement comments cleanly.
-                  </p>
-                </div>
-              </li>
-            </ul>
-          </div>
-
-          <div className="mt-10 pt-5 border-t border-[#E2E5E9] flex items-center gap-2 text-xs text-[#626F86]">
-            <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span>
-              Your session is encrypted in an HTTP-only cookie and proxied server-side to
-              api.bugasura.io.
-            </span>
-          </div>
-        </section>
-
-        {/* Right column: Bugasura sign-in */}
-        <section className="lg:col-span-6 p-8 sm:p-10 flex flex-col justify-center">
+          {/* Right column: Bugasura sign-in */}
+          <section className="lg:col-span-6 p-5 sm:p-8 lg:p-10 flex flex-col justify-center">
           <div>
             <h2 className="text-xl font-bold text-[#172B4D]">Sign in to your workspace</h2>
             <p className="mt-1.5 text-sm text-[#626F86]">
@@ -462,7 +470,7 @@ export function ConnectScreen({
             <button
               type="submit"
               disabled={connecting || oauthConnecting || !token.trim()}
-              className={`w-full inline-flex items-center justify-center gap-2 rounded-md px-4 py-2.5 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer ${
+              className={`w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-md px-4 py-2.5 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer ${
                 oauthConfigured
                   ? 'border border-[#0C66E4] bg-white text-[#0C66E4] hover:bg-[#E9F2FF]'
                   : 'bg-[#0C66E4] text-white hover:bg-[#0055CC]'
@@ -476,12 +484,21 @@ export function ConnectScreen({
           <button
             type="button"
             onClick={onStartSample}
-            className="mt-3 w-full rounded-md border border-[#CFD5DC] bg-white px-4 py-2.5 text-sm font-semibold text-[#172B4D] transition-colors hover:bg-[#F1F2F4] cursor-pointer"
+            className="mt-3 w-full min-h-[44px] rounded-md border border-[#CFD5DC] bg-white px-4 py-2.5 text-sm font-semibold text-[#172B4D] transition-colors hover:bg-[#F1F2F4] cursor-pointer"
           >
             Preview with sample data
           </button>
+
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+            <PWAInstallButton variant="inline" />
+            <span className="lg:hidden inline-flex items-center gap-1.5 text-[11px] text-[#626F86]">
+              <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />
+              Encrypted HTTP-only session
+            </span>
+          </div>
         </section>
-      </motion.div>
+        </motion.div>
+      </div>
     </div>
   );
 }

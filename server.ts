@@ -6,9 +6,12 @@ import { WebSocket, WebSocketServer } from 'ws';
 import {
   executeWsAction,
   loadIssueMetaSnapshot,
+  loadIssuesData,
+  loadMembersData,
   loadProjectData,
   loadRequirementCommentsData,
   loadRequirementsData,
+  loadSprintsData,
 } from './lib/bugasura-operations.ts';
 import {
   decryptSessionPayload,
@@ -30,7 +33,10 @@ const HOSTNAME = '0.0.0.0';
 const DEV = process.env.NODE_ENV !== 'production';
 
 const ROOM_INTERVAL_MS: Record<WsChannel['scope'], number> = {
-  project: 12_000,
+  issues: 10_000,
+  sprints: 20_000,
+  members: 30_000,
+  project: 15_000,
   requirements: 15_000,
   issue_meta: 5_000,
   req_comments: 5_000,
@@ -70,6 +76,18 @@ function sendFrame(ws: WebSocket, message: WsServerMessage): void {
 async function fetchChannelSnapshot(room: RoomState): Promise<{ ok: boolean; data?: unknown }> {
   const { channel, session } = room;
   switch (channel.scope) {
+    case 'issues': {
+      const res = await loadIssuesData(session, channel.teamId, channel.projectId);
+      return res.ok ? { ok: true, data: res.data } : { ok: false };
+    }
+    case 'sprints': {
+      const res = await loadSprintsData(session, channel.teamId, channel.projectId);
+      return res.ok ? { ok: true, data: res.data } : { ok: false };
+    }
+    case 'members': {
+      const res = await loadMembersData(session, channel.teamId, channel.projectId);
+      return res.ok ? { ok: true, data: res.data } : { ok: false };
+    }
     case 'project': {
       const res = await loadProjectData(session, channel.teamId, channel.projectId);
       return res.ok ? { ok: true, data: res.data } : { ok: false };
@@ -191,18 +209,26 @@ function triggerAffectedRoomSync(
     const ch = room.channel;
     if (teamId && ch.teamId !== teamId) continue;
 
-    if (
-      action === 'issue.create' ||
-      action === 'issue.update' ||
-      action === 'issue.delete' ||
-      action === 'sprint.create' ||
-      action === 'sprint.update'
-    ) {
-      if (ch.scope === 'project' && (!projectId || ch.projectId === projectId)) {
+    if (action === 'issue.create' || action === 'issue.update' || action === 'issue.delete') {
+      if (
+        (ch.scope === 'issues' || ch.scope === 'project') &&
+        (!projectId || ch.projectId === projectId)
+      ) {
+        void syncRoom(room);
+      }
+    } else if (action === 'sprint.create' || action === 'sprint.update') {
+      if (
+        (ch.scope === 'sprints' || ch.scope === 'project') &&
+        (!projectId || ch.projectId === projectId)
+      ) {
         void syncRoom(room);
       }
     } else if (action === 'assignee.add' || action === 'assignee.remove') {
-      if (ch.scope === 'project' || (ch.scope === 'issue_meta' && ch.issueKey === issueKey)) {
+      if (
+        ch.scope === 'issues' ||
+        ch.scope === 'project' ||
+        (ch.scope === 'issue_meta' && ch.issueKey === issueKey)
+      ) {
         void syncRoom(room);
       }
     } else if (
@@ -315,19 +341,29 @@ async function main() {
       }
 
       if (msg.type === 'rpc') {
-        void executeWsAction(ws.session, msg.action, msg.params).then((res) => {
-          sendFrame(ws, {
-            type: 'rpc_result',
-            id: msg.id,
-            ok: res.ok,
-            data: res.data,
-            error: res.error,
-            status: res.status,
+        void executeWsAction(ws.session, msg.action, msg.params)
+          .then((res) => {
+            sendFrame(ws, {
+              type: 'rpc_result',
+              id: msg.id,
+              ok: res.ok,
+              data: res.data,
+              error: res.error,
+              status: res.status,
+            });
+            if (res.ok) {
+              triggerAffectedRoomSync(ws.sessionHash, msg.action, msg.params);
+            }
+          })
+          .catch(() => {
+            sendFrame(ws, {
+              type: 'rpc_result',
+              id: msg.id,
+              ok: false,
+              error: 'Unexpected server error while contacting Bugasura.',
+              status: 500,
+            });
           });
-          if (res.ok) {
-            triggerAffectedRoomSync(ws.sessionHash, msg.action, msg.params);
-          }
-        });
       }
     });
 

@@ -10,6 +10,7 @@ import {
   validateIssueInput,
 } from '@/lib/bugasura-utils';
 import type { BugasuraSprint, BugasuraStatus, BugasuraUser } from '@/lib/types';
+import { CustomSelect } from './custom-select';
 import { AvatarCircle, InlineErrorBanner } from './issue-icons';
 
 interface CreateIssueModalProps {
@@ -143,13 +144,13 @@ export function CreateIssueModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#091E42]/45 p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#091E42]/45 p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="create-issue-title"
     >
-      <div className="flex max-h-[90vh] w-full max-w-xl flex-col rounded-lg border border-[#E2E5E9] bg-white shadow-xl">
-        <div className="flex items-center justify-between border-b border-[#EBECF0] px-5 py-4 shrink-0">
+      <div className="flex h-[100dvh] sm:h-auto sm:max-h-[90vh] w-full max-w-xl flex-col rounded-none sm:rounded-lg border-0 sm:border border-[#E2E5E9] bg-white shadow-xl overflow-hidden">
+        <div className="flex items-center justify-between border-b border-[#EBECF0] px-4 sm:px-5 py-3 sm:py-4 shrink-0">
           <h2 id="create-issue-title" className="text-base font-bold text-[#172B4D]">
             Create issue
           </h2>
@@ -157,13 +158,13 @@ export function CreateIssueModal({
             type="button"
             onClick={onClose}
             aria-label="Close create issue dialog"
-            className="rounded p-1 text-[#626F86] hover:bg-[#F1F2F4] cursor-pointer"
+            className="inline-flex min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 items-center justify-center rounded-md p-2 text-[#626F86] hover:bg-[#F1F2F4] cursor-pointer"
           >
-            <X className="h-4 w-4" aria-hidden="true" />
+            <X className="h-5 w-5" aria-hidden="true" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="board-scroll flex-1 overflow-y-auto p-5 space-y-4">
+        <form onSubmit={handleSubmit} className="board-scroll flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 pb-safe">
           {error ? <InlineErrorBanner message={error} onDismiss={() => setError(null)} /> : null}
 
           <div>
@@ -201,83 +202,81 @@ export function CreateIssueModal({
               <label htmlFor="new-issue-type" className="block text-xs font-semibold text-[#44546F] mb-1">
                 Issue type
               </label>
-              <select
+              <CustomSelect
                 id="new-issue-type"
+                ariaLabel="Issue type"
                 value={issueType}
-                onChange={(e) => setIssueType(e.target.value)}
-                className="w-full rounded-md border border-[#CFD5DC] bg-white px-3 py-2 text-sm text-[#172B4D] focus:border-[#0C66E4] focus:outline-none"
-              >
-                {ISSUE_TYPES.map((t) => (
-                  <option key={t} value={t}>
-                    {formatIssueTypeLabel(t)}
-                  </option>
-                ))}
-              </select>
+                options={ISSUE_TYPES.map((t) => ({
+                  value: t,
+                  label: formatIssueTypeLabel(t),
+                }))}
+                onChange={setIssueType}
+                size="md"
+              />
             </div>
 
             <div>
               <label htmlFor="new-issue-severity" className="block text-xs font-semibold text-[#44546F] mb-1">
                 Severity
               </label>
-              <select
+              <CustomSelect
                 id="new-issue-severity"
+                ariaLabel="Severity"
                 value={severity}
-                onChange={(e) => setSeverity(e.target.value)}
-                className="w-full rounded-md border border-[#CFD5DC] bg-white px-3 py-2 text-sm text-[#172B4D] focus:border-[#0C66E4] focus:outline-none"
-              >
-                {ISSUE_SEVERITIES.map((s) => (
-                  <option key={s} value={s}>
-                    {formatSeverityLabel(s)}
-                  </option>
-                ))}
-              </select>
+                options={ISSUE_SEVERITIES.map((s) => ({
+                  value: s,
+                  label: formatSeverityLabel(s),
+                }))}
+                onChange={setSeverity}
+                size="md"
+              />
             </div>
 
             <div>
               <label htmlFor="new-issue-status" className="block text-xs font-semibold text-[#44546F] mb-1">
                 Status
               </label>
-              <select
+              <CustomSelect
                 id="new-issue-status"
+                ariaLabel="Status"
                 value={status}
-                onChange={(e) => setStatus(e.target.value)}
-                className="w-full rounded-md border border-[#CFD5DC] bg-white px-3 py-2 text-sm text-[#172B4D] focus:border-[#0C66E4] focus:outline-none"
-              >
-                {statuses.map((s) => (
-                  <option key={s.name} value={s.name}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
+                options={statuses.map((s) => ({
+                  value: s.name,
+                  label: s.name,
+                  color: s.color,
+                }))}
+                onChange={setStatus}
+                size="md"
+              />
             </div>
 
             <div>
               <label htmlFor="new-issue-sprint" className="block text-xs font-semibold text-[#44546F] mb-1">
                 Sprint
               </label>
-              <select
+              <CustomSelect
                 id="new-issue-sprint"
-                value={sprintId || ''}
-                onChange={(e) => setSprintId(Number(e.target.value))}
-                className="w-full rounded-md border border-[#CFD5DC] bg-white px-3 py-2 text-sm text-[#172B4D] focus:border-[#0C66E4] focus:outline-none"
-              >
-                {sprints.length === 0 ? (
-                  <option value="">No sprints available</option>
-                ) : (
-                  sprints.map((s) => (
-                    <option key={s.sprint_id} value={s.sprint_id}>
-                      {s.sprint_name}
-                    </option>
-                  ))
-                )}
-              </select>
+                ariaLabel="Sprint"
+                value={sprintId ? String(sprintId) : ''}
+                options={
+                  sprints.length === 0
+                    ? [{ value: '', label: 'No sprints available', disabled: true }]
+                    : sprints.map((s) => ({
+                        value: String(s.sprint_id),
+                        label: s.sprint_name,
+                      }))
+                }
+                onChange={(val) => setSprintId(Number(val))}
+                placeholder="Select sprint"
+                size="md"
+              />
             </div>
           </div>
 
           <div>
             <div className="flex items-center justify-between gap-2 mb-1.5">
               <span className="text-xs font-semibold text-[#44546F]">
-                Assignees ({assigneeIds.length})
+                Assigned to ({assigneeIds.length})
               </span>
               <div className="flex items-center gap-2.5 text-xs">
                 {selfMember && !selectedSet.has(Number(selfMember.user_id)) ? (
@@ -300,6 +299,30 @@ export function CreateIssueModal({
                 ) : null}
               </div>
             </div>
+
+            {assigneeIds.length > 0 ? (
+              <div className="mb-2 flex flex-wrap gap-1.5 rounded-md border border-[#CCE0FF] bg-[#E9F2FF]/60 p-2">
+                {members
+                  .filter((m) => selectedSet.has(Number(m.user_id)))
+                  .map((person) => (
+                    <span
+                      key={person.user_id}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-[#CCE0FF] bg-white px-2 py-1 text-xs font-medium text-[#09326C]"
+                    >
+                      <AvatarCircle name={person.name} email={person.email_id} size="xs" />
+                      <span className="max-w-[140px] truncate">{person.name || person.email_id}</span>
+                      <button
+                        type="button"
+                        onClick={() => toggleAssignee(person.user_id)}
+                        aria-label={`Remove ${person.name || person.email_id}`}
+                        className="rounded p-0.5 text-[#626F86] hover:bg-[#FFECEB] hover:text-[#AE2A19] cursor-pointer"
+                      >
+                        <X className="h-3 w-3" aria-hidden="true" />
+                      </button>
+                    </span>
+                  ))}
+              </div>
+            ) : null}
 
             {members.length === 0 ? (
               <p className="rounded-md border border-[#EBECF0] bg-[#FAFBFC] px-3 py-2 text-xs text-[#626F86]">
@@ -403,18 +426,18 @@ export function CreateIssueModal({
             </div>
           </details>
 
-          <div className="flex justify-end gap-2 pt-2 border-t border-[#EBECF0]">
+          <div className="flex justify-end gap-2 pt-3 border-t border-[#EBECF0]">
             <button
               type="button"
               onClick={onClose}
-              className="rounded-md px-3.5 py-2 text-sm font-medium text-[#44546F] hover:bg-[#F1F2F4] cursor-pointer"
+              className="min-h-[44px] sm:min-h-0 rounded-md px-4 py-2 text-sm font-medium text-[#44546F] hover:bg-[#F1F2F4] cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="rounded-md bg-[#0C66E4] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0055CC] disabled:opacity-50 cursor-pointer"
+              className="min-h-[44px] sm:min-h-0 rounded-md bg-[#0C66E4] px-4 py-2 text-sm font-semibold text-white hover:bg-[#0055CC] disabled:opacity-50 cursor-pointer"
             >
               {saving ? 'Creating...' : 'Create issue'}
             </button>

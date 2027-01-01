@@ -1,12 +1,15 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Check,
   ChevronDown,
   ChevronRight,
   Pencil,
+  Rocket,
   Trash2,
+  UserPlus,
+  Users,
   X,
 } from 'lucide-react';
 import {
@@ -28,7 +31,9 @@ import type {
   BugasuraStatus,
   BugasuraUser,
 } from '@/lib/types';
+import { AntigravityExportModal } from './antigravity-export-modal';
 import { AttachmentGallery } from './attachment-gallery';
+import { CustomSelect } from './custom-select';
 import { AvatarCircle, InlineErrorBanner, IssueTypeIcon } from './issue-icons';
 import { SafeRichText } from './safe-rich-text';
 
@@ -41,6 +46,11 @@ interface IssueDetailModalProps {
   attachments: BugasuraAttachment[];
   assignees: BugasuraUser[];
   loadingMeta: boolean;
+  teamName?: string;
+  projectId?: number | null;
+  projectName?: string;
+  projectPrefix?: string;
+  onNotify?: (message: string) => void;
   onClose: () => void;
   onUpdateIssue: (
     issue: BugasuraIssue,
@@ -64,6 +74,11 @@ export function IssueDetailModal({
   attachments,
   assignees,
   loadingMeta,
+  teamName,
+  projectId,
+  projectName,
+  projectPrefix,
+  onNotify,
   onClose,
   onUpdateIssue,
   onDeleteIssue,
@@ -87,16 +102,19 @@ export function IssueDetailModal({
   const [confirmDeleteIssue, setConfirmDeleteIssue] = useState(false);
   const [assigneeQuery, setAssigneeQuery] = useState('');
   const [showEnv, setShowEnv] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [savingField, setSavingField] = useState(false);
 
+  const assigneePickerRef = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && !exportOpen) onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+  }, [onClose, exportOpen]);
 
   const handlePatch = async (patch: Partial<BugasuraIssue>) => {
     setSavingField(true);
@@ -172,10 +190,31 @@ export function IssueDetailModal({
     }
   };
 
+  const statusColorMap = new Map(statuses.map((s) => [s.name.toLowerCase(), s.color]));
   const statusNames = statuses.map((s) => s.name);
-  const statusOptions = statusNames.includes(issue.status)
+  const statusOptions = (statusNames.includes(issue.status)
     ? statusNames
-    : [issue.status, ...statusNames];
+    : [issue.status, ...statusNames]
+  ).map((name) => ({
+    value: name,
+    label: name,
+    color: statusColorMap.get(name.toLowerCase()) || '#626F86',
+  }));
+
+  const severityOptions = ISSUE_SEVERITIES.map((s) => ({
+    value: s,
+    label: formatSeverityLabel(s),
+  }));
+
+  const typeOptions = ISSUE_TYPES.map((t) => ({
+    value: t,
+    label: formatIssueTypeLabel(t),
+  }));
+
+  const sprintOptions = sprints.map((s) => ({
+    value: String(s.sprint_id),
+    label: s.sprint_name,
+  }));
 
   const visibleComments = showSystemComments
     ? comments
@@ -192,9 +231,13 @@ export function IssueDetailModal({
     ['Platform', [issue.platform_type, issue.platform].filter(Boolean).join(' · ')],
   ].filter(([, val]) => Boolean(val));
 
+  const focusAssigneePicker = () => {
+    assigneePickerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#091E42]/45 p-2 sm:p-6"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#091E42]/45 p-0 sm:p-6"
       role="dialog"
       aria-modal="true"
       aria-label={`Issue ${issue.issue_id}`}
@@ -202,9 +245,9 @@ export function IssueDetailModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="flex h-full max-h-[88vh] w-full max-w-[980px] flex-col rounded-lg border border-[#E2E5E9] bg-white shadow-2xl overflow-hidden">
+      <div className="flex h-[100dvh] sm:h-full sm:max-h-[88vh] w-full max-w-[1000px] flex-col rounded-none sm:rounded-lg border-0 sm:border border-[#E2E5E9] bg-white shadow-2xl overflow-hidden">
         {/* Top bar */}
-        <div className="flex items-center justify-between border-b border-[#EBECF0] px-5 py-3 shrink-0">
+        <div className="flex items-center justify-between gap-2 border-b border-[#EBECF0] px-4 sm:px-5 py-2.5 sm:py-3 shrink-0">
           <div className="flex items-center gap-2 text-xs text-[#44546F] min-w-0">
             <IssueTypeIcon type={issue.issue_type} showLabel />
             <span aria-hidden="true" className="text-[#8590A2]">
@@ -218,20 +261,30 @@ export function IssueDetailModal({
             ) : null}
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setExportOpen(true)}
+              className="inline-flex min-h-[38px] sm:min-h-[32px] items-center gap-1.5 rounded-md border border-[#CCE0FF] bg-[#E9F2FF] px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-[#0C66E4] transition-colors hover:bg-[#CCE0FF] whitespace-nowrap cursor-pointer"
+            >
+              <Rocket className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="sm:hidden">Antigravity</span>
+              <span className="hidden sm:inline">Export to Antigravity</span>
+            </button>
+
             {confirmDeleteIssue ? (
-              <div className="flex items-center gap-1.5 mr-2">
-                <span className="text-xs font-medium text-[#AE2A19]">Delete issue?</span>
+              <div className="flex items-center gap-1.5 mr-1">
+                <span className="hidden xs:inline text-xs font-medium text-[#AE2A19]">Delete issue?</span>
                 <button
                   type="button"
                   onClick={handleConfirmDeleteIssue}
-                  className="rounded bg-[#DE350B] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#BF2600] cursor-pointer"
+                  className="min-h-[36px] rounded bg-[#DE350B] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#BF2600] cursor-pointer"
                 >
                   Delete
                 </button>
                 <button
                   type="button"
                   onClick={() => setConfirmDeleteIssue(false)}
-                  className="rounded px-2 py-1 text-xs text-[#44546F] hover:bg-[#F1F2F4] cursor-pointer"
+                  className="min-h-[36px] rounded px-2 py-1 text-xs text-[#44546F] hover:bg-[#F1F2F4] cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -241,7 +294,7 @@ export function IssueDetailModal({
                 type="button"
                 onClick={() => setConfirmDeleteIssue(true)}
                 aria-label="Delete issue"
-                className="rounded p-1.5 text-[#626F86] hover:bg-[#FFECEB] hover:text-[#AE2A19] cursor-pointer"
+                className="inline-flex min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 items-center justify-center rounded-md p-2 text-[#626F86] hover:bg-[#FFECEB] hover:text-[#AE2A19] cursor-pointer"
               >
                 <Trash2 className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -250,17 +303,17 @@ export function IssueDetailModal({
               type="button"
               onClick={onClose}
               aria-label="Close issue detail"
-              className="rounded p-1.5 text-[#626F86] hover:bg-[#F1F2F4] hover:text-[#172B4D] cursor-pointer"
+              className="inline-flex min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 items-center justify-center rounded-md p-2 text-[#626F86] hover:bg-[#F1F2F4] hover:text-[#172B4D] cursor-pointer"
             >
               <X className="h-5 w-5" aria-hidden="true" />
             </button>
           </div>
         </div>
 
-        {/* Body: 2-column Jira layout */}
-        <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 overflow-hidden">
+        {/* Body: single smooth scroll on mobile, 2-column split scroll on lg+ */}
+        <div className="flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-12 overflow-y-auto lg:overflow-hidden pb-safe">
           {/* Left main pane */}
-          <div className="board-scroll lg:col-span-8 overflow-y-auto p-5 sm:p-6 space-y-6">
+          <div className="board-scroll lg:col-span-8 lg:overflow-y-auto p-4 sm:p-6 space-y-5">
             {localError ? (
               <InlineErrorBanner message={localError} onDismiss={() => setLocalError(null)} />
             ) : null}
@@ -270,18 +323,83 @@ export function IssueDetailModal({
               <label htmlFor="detail-summary" className="sr-only">
                 Issue summary
               </label>
-              <input
+              <textarea
                 id="detail-summary"
-                type="text"
+                rows={2}
                 value={summary}
                 onChange={(e) => setSummary(e.target.value)}
                 onBlur={handleSaveSummary}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') e.currentTarget.blur();
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    e.currentTarget.blur();
+                  }
                 }}
-                className="w-full rounded-md border border-transparent px-2 py-1 -mx-2 text-xl font-bold leading-snug text-[#172B4D] hover:bg-[#F7F8F9] focus:border-[#0C66E4] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0C66E4]/20"
+                className="w-full resize-none rounded-md border border-transparent px-2 py-1 -mx-2 text-lg sm:text-xl font-bold leading-snug text-[#172B4D] hover:bg-[#F7F8F9] focus:border-[#0C66E4] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0C66E4]/20"
               />
             </div>
+
+            {/* Dedicated "Assigned to" entity */}
+            <section
+              aria-label="Assigned to"
+              className="rounded-lg border border-[#E2E5E9] bg-[#FAFBFC] px-3.5 py-3"
+            >
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-[#44546F]">
+                  <Users className="h-3.5 w-3.5 text-[#626F86]" aria-hidden="true" />
+                  <span>Assigned to</span>
+                  <span className="font-mono text-[11px] font-medium text-[#626F86] tabular-nums">
+                    ({assignees.length})
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={focusAssigneePicker}
+                  className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-semibold text-[#0C66E4] hover:bg-[#E9F2FF] cursor-pointer"
+                >
+                  <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{assignees.length > 0 ? 'Change' : 'Assign'}</span>
+                </button>
+              </div>
+
+              {loadingMeta && assignees.length === 0 ? (
+                <p className="text-xs text-[#626F86]">Loading assignees...</p>
+              ) : assignees.length === 0 ? (
+                <p className="text-xs text-[#626F86]">
+                  Unassigned · Select a team member from the sidebar to assign this task.
+                </p>
+              ) : (
+                <ul className="divide-y divide-[#EBECF0] rounded-md border border-[#EBECF0] bg-white">
+                  {assignees.map((person) => (
+                    <li
+                      key={person.user_id}
+                      className="flex items-center justify-between gap-2.5 px-3 py-2"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <AvatarCircle name={person.name} email={person.email_id} size="sm" />
+                        <div className="min-w-0">
+                          <p className="truncate text-xs sm:text-sm font-semibold text-[#172B4D]">
+                            {person.name || person.email_id || `User #${person.user_id}`}
+                          </p>
+                          {person.email_id && person.name ? (
+                            <p className="truncate text-[11px] text-[#626F86]">{person.email_id}</p>
+                          ) : null}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onRemoveAssignee(issue.issue_key, person.user_id)}
+                        aria-label={`Unassign ${person.name || person.email_id}`}
+                        className="inline-flex min-h-[32px] items-center gap-1 rounded px-2 py-1 text-xs font-medium text-[#626F86] hover:bg-[#FFECEB] hover:text-[#AE2A19] transition-colors cursor-pointer shrink-0"
+                      >
+                        <X className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span className="hidden xs:inline">Unassign</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
 
             {/* Editable Description */}
             <div>
@@ -518,23 +636,19 @@ export function IssueDetailModal({
           </div>
 
           {/* Right metadata sidebar */}
-          <aside className="board-scroll lg:col-span-4 border-t lg:border-t-0 lg:border-l border-[#EBECF0] bg-[#FAFBFC] overflow-y-auto p-5 space-y-4">
+          <aside className="board-scroll lg:col-span-4 border-t lg:border-t-0 lg:border-l border-[#EBECF0] bg-[#FAFBFC] lg:overflow-y-auto p-4 sm:p-5 space-y-4">
             <div>
               <label htmlFor="detail-status" className="block text-[11px] font-bold text-[#626F86] mb-1">
                 Status
               </label>
-              <select
+              <CustomSelect
                 id="detail-status"
+                ariaLabel="Issue status"
                 value={issue.status}
-                onChange={(e) => handlePatch({ status: e.target.value })}
-                className="w-full rounded-md border border-[#DFE1E6] bg-white px-2.5 py-2 text-sm font-semibold text-[#172B4D] focus:border-[#0C66E4] focus:outline-none"
-              >
-                {statusOptions.map((name) => (
-                  <option key={name} value={name}>
-                    {name}
-                  </option>
-                ))}
-              </select>
+                options={statusOptions}
+                onChange={(val) => handlePatch({ status: val })}
+                size="md"
+              />
             </div>
 
             <div className="grid grid-cols-2 gap-3">
@@ -542,35 +656,27 @@ export function IssueDetailModal({
                 <label htmlFor="detail-severity" className="block text-[11px] font-bold text-[#626F86] mb-1">
                   Severity
                 </label>
-                <select
+                <CustomSelect
                   id="detail-severity"
+                  ariaLabel="Issue severity"
                   value={(issue.severity || 'MEDIUM').toUpperCase()}
-                  onChange={(e) => handlePatch({ severity: e.target.value })}
-                  className="w-full rounded-md border border-[#DFE1E6] bg-white px-2 py-1.5 text-xs font-medium text-[#172B4D] focus:border-[#0C66E4] focus:outline-none"
-                >
-                  {ISSUE_SEVERITIES.map((s) => (
-                    <option key={s} value={s}>
-                      {formatSeverityLabel(s)}
-                    </option>
-                  ))}
-                </select>
+                  options={severityOptions}
+                  onChange={(val) => handlePatch({ severity: val })}
+                  size="sm"
+                />
               </div>
               <div>
                 <label htmlFor="detail-type" className="block text-[11px] font-bold text-[#626F86] mb-1">
                   Type
                 </label>
-                <select
+                <CustomSelect
                   id="detail-type"
+                  ariaLabel="Issue type"
                   value={(issue.issue_type || 'BUG').toUpperCase()}
-                  onChange={(e) => handlePatch({ issue_type: e.target.value })}
-                  className="w-full rounded-md border border-[#DFE1E6] bg-white px-2 py-1.5 text-xs font-medium text-[#172B4D] focus:border-[#0C66E4] focus:outline-none"
-                >
-                  {ISSUE_TYPES.map((t) => (
-                    <option key={t} value={t}>
-                      {formatIssueTypeLabel(t)}
-                    </option>
-                  ))}
-                </select>
+                  options={typeOptions}
+                  onChange={(val) => handlePatch({ issue_type: val })}
+                  size="sm"
+                />
               </div>
             </div>
 
@@ -578,18 +684,15 @@ export function IssueDetailModal({
               <label htmlFor="detail-sprint" className="block text-[11px] font-bold text-[#626F86] mb-1">
                 Sprint
               </label>
-              <select
+              <CustomSelect
                 id="detail-sprint"
-                value={issue.sprint_id || ''}
-                onChange={(e) => handlePatch({ sprint_id: Number(e.target.value) })}
-                className="w-full rounded-md border border-[#DFE1E6] bg-white px-2.5 py-1.5 text-xs font-medium text-[#172B4D] focus:border-[#0C66E4] focus:outline-none"
-              >
-                {sprints.map((s) => (
-                  <option key={s.sprint_id} value={s.sprint_id}>
-                    {s.sprint_name}
-                  </option>
-                ))}
-              </select>
+                ariaLabel="Issue sprint"
+                value={issue.sprint_id ? String(issue.sprint_id) : ''}
+                options={sprintOptions}
+                onChange={(val) => handlePatch({ sprint_id: Number(val) })}
+                placeholder="Select sprint"
+                size="sm"
+              />
             </div>
 
             <div>
@@ -610,10 +713,10 @@ export function IssueDetailModal({
               />
             </div>
 
-            {/* Assignees toggle list */}
-            <div>
+            {/* Manage assignees picker */}
+            <div ref={assigneePickerRef}>
               <p className="text-[11px] font-bold text-[#626F86] mb-1.5">
-                Assignees ({assignees.length})
+                Manage assignees ({assignees.length})
               </p>
               {members.length > 6 ? (
                 <input
@@ -628,7 +731,7 @@ export function IssueDetailModal({
               {members.length === 0 ? (
                 <p className="text-xs text-[#8590A2]">No project members loaded.</p>
               ) : (
-                <div className="space-y-1 max-h-56 overflow-y-auto">
+                <div className="space-y-1 max-h-52 overflow-y-auto">
                   {[...members]
                     .filter((member) => {
                       const q = assigneeQuery.trim().toLowerCase();
@@ -723,6 +826,21 @@ export function IssueDetailModal({
           </aside>
         </div>
       </div>
+
+      {exportOpen ? (
+        <AntigravityExportModal
+          issue={issue}
+          assignees={assignees}
+          comments={comments}
+          attachments={attachments}
+          teamName={teamName}
+          projectId={projectId}
+          projectName={projectName}
+          projectPrefix={projectPrefix}
+          onClose={() => setExportOpen(false)}
+          onNotify={onNotify}
+        />
+      ) : null}
     </div>
   );
 }

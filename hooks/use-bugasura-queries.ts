@@ -1,29 +1,34 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { bugasuraClient } from '@/lib/bugasura-client';
 import {
+  preserveAssigneesAcrossIssueSync,
   queryKeys,
-  setIssueAssigneesInProjectCache,
+  setIssueAssigneesInList,
   SYNC_INTERVALS,
-  type ProjectData,
+  type MembersData,
   type SessionData,
-  type WorkspaceData,
 } from '@/lib/query-keys';
 import { wsClient } from '@/lib/ws-client';
-import { DEFAULT_STATUSES } from '@/lib/bugasura-utils';
 import type {
   BugasuraAttachment,
   BugasuraComment,
+  BugasuraFolder,
+  BugasuraIssue,
+  BugasuraProject,
   BugasuraRequirement,
+  BugasuraSprint,
+  BugasuraTeam,
   BugasuraUser,
   WorkspaceMode,
 } from '@/lib/types';
 
 /**
- * Manages the live authenticated /ws WebSocket connection, room subscriptions,
- * and pushes server-side Bugasura updates directly into the TanStack Query cache.
+ * Manages the live authenticated /ws WebSocket connection, independent per-resource
+ * room subscriptions, and pushes server-side Bugasura updates directly into the
+ * TanStack Query cache without blocking sibling resources.
  */
 export function useWebSocketSync(
   mode: WorkspaceMode | null,
@@ -35,7 +40,6 @@ export function useWebSocketSync(
   const queryClient = useQueryClient();
   const [wsConnected, setWsConnected] = useState(false);
 
-  // Connect / disconnect lifecycle + incoming server push sync handler
   useEffect(() => {
     if (mode !== 'live') {
       wsClient.disconnect();
@@ -47,10 +51,26 @@ export function useWebSocketSync(
     });
 
     const offSync = wsClient.onSync((channel, data) => {
-      if (channel.scope === 'project' && data && typeof data === 'object') {
-        queryClient.setQueryData<ProjectData>(
-          queryKeys.project('live', channel.teamId, channel.projectId),
-          data as ProjectData
+      if (channel.scope === 'issues' && Array.isArray(data)) {
+        queryClient.setQueryData<BugasuraIssue[]>(
+          queryKeys.issues('live', channel.teamId, channel.projectId),
+          (prev) => preserveAssigneesAcrossIssueSync(prev, data as BugasuraIssue[])
+        );
+        return;
+      }
+
+      if (channel.scope === 'sprints' && Array.isArray(data)) {
+        queryClient.setQueryData<BugasuraSprint[]>(
+          queryKeys.sprints('live', channel.teamId, channel.projectId),
+          data as BugasuraSprint[]
+        );
+        return;
+      }
+
+      if (channel.scope === 'members' && data && typeof data === 'object') {
+        queryClient.setQueryData<MembersData>(
+          queryKeys.members('live', channel.teamId, channel.projectId),
+          data as MembersData
         );
         return;
       }
@@ -86,9 +106,9 @@ export function useWebSocketSync(
             queryKeys.issueAssignees('live', channel.teamId, channel.issueKey),
             snapshot.assignees
           );
-          queryClient.setQueryData<ProjectData>(
-            queryKeys.project('live', channel.teamId, channel.projectId),
-            (prev) => setIssueAssigneesInProjectCache(prev, channel.issueKey, snapshot.assignees!)
+          queryClient.setQueryData<BugasuraIssue[]>(
+            queryKeys.issues('live', channel.teamId, channel.projectId),
+            (prev) => setIssueAssigneesInList(prev, channel.issueKey, snapshot.assignees!)
           );
         }
         return;
@@ -115,24 +135,26 @@ export function useWebSocketSync(
     };
   }, [mode, queryClient]);
 
-  // Project & requirements room subscriptions
+  // Independent project-level room subscriptions (issues, sprints, members, requirements sync separately)
   useEffect(() => {
     if (mode !== 'live' || !teamId || !projectId) return;
-    const unsubProject = wsClient.subscribe({ scope: 'project', teamId, projectId });
+    const unsubIssues = wsClient.subscribe({ scope: 'issues', teamId, projectId });
+    const unsubSprints = wsClient.subscribe({ scope: 'sprints', teamId, projectId });
+    const unsubMembers = wsClient.subscribe({ scope: 'members', teamId, projectId });
     const unsubReqs = wsClient.subscribe({ scope: 'requirements', teamId, projectId });
     return () => {
-      unsubProject();
+      unsubIssues();
+      unsubSprints();
+      unsubMembers();
       unsubReqs();
     };
   }, [mode, teamId, projectId]);
 
-  // Open issue detail room subscription
   useEffect(() => {
     if (mode !== 'live' || !teamId || !projectId || issueKey === null) return;
     return wsClient.subscribe({ scope: 'issue_meta', teamId, projectId, issueKey });
   }, [mode, teamId, projectId, issueKey]);
 
-  // Selected requirement comments room subscription
   useEffect(() => {
     if (mode !== 'live' || !teamId || !projectId || !requirementId) return;
     return wsClient.subscribe({ scope: 'req_comments', teamId, projectId, requirementId });
@@ -152,7 +174,26 @@ export function useSessionQuery(enabled: boolean) {
   });
 }
 
-export function useWorkspaceQuery(
+/** Independent query for user's teams — never re-fetches when switching teams or projects. */
+export function useTeamsQuery(mode: WorkspaceMode | null, wsConnected = false) {
+  const queryClient = useQueryClient();
+  const isLive = mode === 'live';
+
+  return useQuery<BugasuraTeam[]>({
+    queryKey: queryKeys.teams(mode || 'sample'),
+    queryFn: () => {
+      if (isLive) return bugasuraClient.getTeams();
+      return queryClient.getQueryData<BugasuraTeam[]>(queryKeys.teams('sample')) || [];
+    },
+    enabled: Boolean(mode),
+    staleTime: isLive ? 60_000 : Infinity,
+    refetchInterval: isLive && !wsConnected ? SYNC_INTERVALS.teamsMs : false,
+    refetchOnWindowFocus: isLive ? 'always' : false,
+  });
+}
+
+/** Independent query for projects of the active team — loads immediately on team switch. */
+export function useProjectsQuery(
   mode: WorkspaceMode | null,
   teamId: number | null,
   wsConnected = false
@@ -160,41 +201,21 @@ export function useWorkspaceQuery(
   const queryClient = useQueryClient();
   const isLive = mode === 'live';
 
-  return useQuery<WorkspaceData>({
-    queryKey: queryKeys.workspace(mode || 'sample', teamId),
+  return useQuery<BugasuraProject[]>({
+    queryKey: queryKeys.projects(mode || 'sample', teamId),
     queryFn: () => {
-      if (isLive) {
-        return bugasuraClient.getWorkspace(teamId);
-      }
-      const cached = queryClient.getQueryData<WorkspaceData>(
-        queryKeys.workspace('sample', teamId)
-      );
-      return (
-        cached || {
-          teams: [],
-          activeTeamId: teamId,
-          projects: [],
-        }
-      );
+      if (isLive && teamId) return bugasuraClient.getProjects(teamId);
+      return queryClient.getQueryData<BugasuraProject[]>(queryKeys.projects('sample', teamId)) || [];
     },
-    enabled: Boolean(mode),
-    placeholderData: keepPreviousData,
+    enabled: Boolean(mode && teamId),
     staleTime: isLive ? 30_000 : Infinity,
-    refetchInterval: isLive && !wsConnected ? SYNC_INTERVALS.workspaceMs : false,
+    refetchInterval: isLive && !wsConnected ? SYNC_INTERVALS.projectsMs : false,
     refetchOnWindowFocus: isLive ? 'always' : false,
   });
 }
 
-const EMPTY_PROJECT: ProjectData = {
-  statuses: DEFAULT_STATUSES,
-  sprints: [],
-  issues: [],
-  members: [],
-  teamMembers: [],
-  folders: [],
-};
-
-export function useProjectQuery(
+/** Independent query for issues of the active project — never blocked by sprints, members, folders, or assignees. */
+export function useIssuesQuery(
   mode: WorkspaceMode | null,
   teamId: number | null,
   projectId: number | null,
@@ -203,26 +224,150 @@ export function useProjectQuery(
   const queryClient = useQueryClient();
   const isLive = mode === 'live';
 
-  return useQuery<ProjectData>({
-    queryKey: queryKeys.project(mode || 'sample', teamId, projectId),
+  return useQuery<BugasuraIssue[]>({
+    queryKey: queryKeys.issues(mode || 'sample', teamId, projectId),
     queryFn: () => {
       if (isLive && teamId && projectId) {
-        return bugasuraClient.getProject(teamId, projectId);
+        return bugasuraClient.getIssues(teamId, projectId);
       }
       return (
-        queryClient.getQueryData<ProjectData>(queryKeys.project('sample', teamId, projectId)) ||
-        EMPTY_PROJECT
+        queryClient.getQueryData<BugasuraIssue[]>(
+          queryKeys.issues('sample', teamId, projectId)
+        ) || []
       );
     },
     enabled: Boolean(mode && teamId && projectId),
-    placeholderData: keepPreviousData,
     staleTime: isLive ? (wsConnected ? 30_000 : 10_000) : Infinity,
-    // Disable client polling when live WebSocket push is active
-    refetchInterval: isLive && !wsConnected ? SYNC_INTERVALS.projectMs : false,
+    refetchInterval: isLive && !wsConnected ? SYNC_INTERVALS.issuesMs : false,
     refetchOnWindowFocus: isLive ? 'always' : false,
   });
 }
 
+/**
+ * Non-blocking background hydration for issue assignees in live mode.
+ * Runs asynchronously after issues render so Board and List appear immediately.
+ */
+export function useProjectAssigneesQuery(
+  mode: WorkspaceMode | null,
+  teamId: number | null,
+  projectId: number | null,
+  issues: BugasuraIssue[]
+) {
+  const missingKeys = useMemo(
+    () =>
+      issues
+        .filter((i) => !Array.isArray(i.assignees) || i.assignees.length === 0)
+        .map((i) => Number(i.issue_key))
+        .filter((k) => Number.isInteger(k) && k > 0)
+        .slice(0, 60),
+    [issues]
+  );
+
+  const signature = useMemo(() => missingKeys.join(','), [missingKeys]);
+
+  return useQuery<Record<number, BugasuraUser[]>>({
+    queryKey: queryKeys.projectAssignees(mode || 'sample', teamId, projectId, signature),
+    queryFn: () => {
+      if (mode !== 'live' || !teamId || missingKeys.length === 0) {
+        return Promise.resolve({});
+      }
+      return bugasuraClient.getProjectAssignees(teamId, missingKeys);
+    },
+    enabled: mode === 'live' && Boolean(teamId && projectId && missingKeys.length > 0),
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+}
+
+/** Independent query for sprints of the active project. */
+export function useSprintsQuery(
+  mode: WorkspaceMode | null,
+  teamId: number | null,
+  projectId: number | null,
+  wsConnected = false
+) {
+  const queryClient = useQueryClient();
+  const isLive = mode === 'live';
+
+  return useQuery<BugasuraSprint[]>({
+    queryKey: queryKeys.sprints(mode || 'sample', teamId, projectId),
+    queryFn: () => {
+      if (isLive && teamId && projectId) {
+        return bugasuraClient.getSprints(teamId, projectId);
+      }
+      return (
+        queryClient.getQueryData<BugasuraSprint[]>(
+          queryKeys.sprints('sample', teamId, projectId)
+        ) || []
+      );
+    },
+    enabled: Boolean(mode && teamId && projectId),
+    staleTime: isLive ? (wsConnected ? 30_000 : 15_000) : Infinity,
+    refetchInterval: isLive && !wsConnected ? SYNC_INTERVALS.sprintsMs : false,
+    refetchOnWindowFocus: isLive ? 'always' : false,
+  });
+}
+
+const EMPTY_MEMBERS: MembersData = { members: [], teamMembers: [] };
+
+/** Independent query for team & project members. */
+export function useMembersQuery(
+  mode: WorkspaceMode | null,
+  teamId: number | null,
+  projectId: number | null,
+  wsConnected = false
+) {
+  const queryClient = useQueryClient();
+  const isLive = mode === 'live';
+
+  return useQuery<MembersData>({
+    queryKey: queryKeys.members(mode || 'sample', teamId, projectId),
+    queryFn: () => {
+      if (isLive && teamId && projectId) {
+        return bugasuraClient.getMembers(teamId, projectId);
+      }
+      return (
+        queryClient.getQueryData<MembersData>(
+          queryKeys.members('sample', teamId, projectId)
+        ) || EMPTY_MEMBERS
+      );
+    },
+    enabled: Boolean(mode && teamId && projectId),
+    staleTime: isLive ? 60_000 : Infinity,
+    refetchInterval: isLive && !wsConnected ? SYNC_INTERVALS.membersMs : false,
+    refetchOnWindowFocus: isLive ? 'always' : false,
+  });
+}
+
+/** Independent query for project folders (used in Requirements). */
+export function useFoldersQuery(
+  mode: WorkspaceMode | null,
+  teamId: number | null,
+  projectId: number | null
+) {
+  const queryClient = useQueryClient();
+  const isLive = mode === 'live';
+
+  return useQuery<BugasuraFolder[]>({
+    queryKey: queryKeys.folders(mode || 'sample', teamId, projectId),
+    queryFn: () => {
+      if (isLive && teamId && projectId) {
+        return bugasuraClient.getFolders(teamId, projectId);
+      }
+      return (
+        queryClient.getQueryData<BugasuraFolder[]>(
+          queryKeys.folders('sample', teamId, projectId)
+        ) || []
+      );
+    },
+    enabled: Boolean(mode && teamId && projectId),
+    staleTime: isLive ? 60_000 : Infinity,
+    refetchOnWindowFocus: false,
+  });
+}
+
+/** Independent query for requirements of the active project. */
 export function useRequirementsQuery(
   mode: WorkspaceMode | null,
   teamId: number | null,
@@ -245,7 +390,6 @@ export function useRequirementsQuery(
       );
     },
     enabled: Boolean(mode && teamId && projectId),
-    placeholderData: keepPreviousData,
     staleTime: isLive ? (wsConnected ? 30_000 : 10_000) : Infinity,
     refetchInterval: isLive && !wsConnected ? SYNC_INTERVALS.requirementsMs : false,
     refetchOnWindowFocus: isLive ? 'always' : false,
@@ -306,9 +450,9 @@ export function useIssueMetaQueries(
       if (isLive && teamId && issueKey !== null) {
         const list = await bugasuraClient.getIssueAssignees(teamId, issueKey);
         if (projectId) {
-          queryClient.setQueryData<ProjectData>(
-            queryKeys.project('live', teamId, projectId),
-            (prev) => setIssueAssigneesInProjectCache(prev, issueKey, list)
+          queryClient.setQueryData<BugasuraIssue[]>(
+            queryKeys.issues('live', teamId, projectId),
+            (prev) => setIssueAssigneesInList(prev, issueKey, list)
           );
         }
         return list;

@@ -1,0 +1,30 @@
+{
+  "expo": {
+    "name": "Bugasura Redesign",
+    "slug": "bugasura-redesign",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0C66E4"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "io.bugasura.redesign"
+    },
+    "android": {
+      "package": "io.bugasura.redesign",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#0C66E4"
+      }
+    },
+    "plugins": [
+      "expo-secure-store"
+    ]
+  }
+}

@@ -5,11 +5,15 @@ import type {
   AuthScheme,
   BugasuraAttachment,
   BugasuraComment,
+  BugasuraFolder,
   BugasuraIssue,
+  BugasuraProject,
   BugasuraRequirement,
+  BugasuraSprint,
+  BugasuraTeam,
   BugasuraUser,
 } from './types';
-import type { ProjectData, SessionData, WorkspaceData } from './query-keys';
+import type { MembersData, ProjectData, SessionData, WorkspaceData } from './query-keys';
 
 export class ApiError extends Error {
   status: number;
@@ -25,28 +29,53 @@ export const CSRF_HEADERS = {
   'X-Requested-With': 'bugasura-board',
 };
 
+const HTTP_TIMEOUT_MS = 15_000;
+
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
-  const json = (await res.json().catch(() => ({}))) as T & { error?: string };
-  if (!res.ok) {
-    throw new ApiError(json.error || `Request failed (${res.status}).`, res.status);
+  const controller = new AbortController();
+  const timer =
+    typeof window !== 'undefined'
+      ? window.setTimeout(() => controller.abort(), HTTP_TIMEOUT_MS)
+      : null;
+
+  try {
+    const res = await fetch(url, {
+      ...init,
+      signal: init?.signal ?? controller.signal,
+    });
+    const json = (await res.json().catch(() => ({}))) as T & { error?: string };
+    if (!res.ok) {
+      throw new ApiError(json.error || `Request failed (${res.status}).`, res.status);
+    }
+    return json;
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new ApiError('Request timed out while contacting Bugasura.', 504);
+    }
+    throw new ApiError(
+      err instanceof Error && err.message ? err.message : 'Unable to reach server.',
+      502
+    );
+  } finally {
+    if (timer !== null) window.clearTimeout(timer);
   }
-  return json;
 }
 
 /**
  * Prefers the persistent /ws WebSocket connection to our backend server.
- * Falls back cleanly to the matching /api/bugasura/* HTTP endpoint only when
- * the socket is closed or blocked by a proxy.
+ * Falls back cleanly to the matching /api/bugasura/* HTTP endpoint whenever
+ * the socket is closed, disconnected mid-flight, or times out.
  */
 async function callViaWsOrHttp<T>(
   action: WsActionName,
   params: Record<string, unknown>,
-  httpFallback: () => Promise<T>
+  httpFallback: () => Promise<T>,
+  wsTimeoutMs = 15_000
 ): Promise<T> {
   if (typeof window !== 'undefined' && wsClient.isOpen()) {
     try {
-      return await wsClient.request<T>(action, params);
+      return await wsClient.request<T>(action, params, wsTimeoutMs);
     } catch (err) {
       if (err && typeof err === 'object' && 'wsFallback' in err && err.wsFallback) {
         return httpFallback();
@@ -82,6 +111,87 @@ export const bugasuraClient = {
       headers: CSRF_HEADERS,
     }).then(() => undefined);
   },
+
+  // --- Independent asynchronous resource loaders ---
+
+  getTeams(): Promise<BugasuraTeam[]> {
+    return callViaWsOrHttp<BugasuraTeam[]>('teams.list', {}, () =>
+      requestJson<{ teams?: BugasuraTeam[] }>('/api/bugasura/teams').then((j) => j.teams || [])
+    );
+  },
+
+  getProjects(teamId: number): Promise<BugasuraProject[]> {
+    return callViaWsOrHttp<BugasuraProject[]>('projects.list', { team_id: teamId }, () =>
+      requestJson<{ projects?: BugasuraProject[] }>(
+        `/api/bugasura/projects?team_id=${teamId}`
+      ).then((j) => j.projects || [])
+    );
+  },
+
+  getIssues(teamId: number, projectId: number): Promise<BugasuraIssue[]> {
+    return callViaWsOrHttp<BugasuraIssue[]>(
+      'issues.list',
+      { team_id: teamId, project_id: projectId },
+      () =>
+        requestJson<{ issues?: BugasuraIssue[] }>(
+          `/api/bugasura/issues?team_id=${teamId}&project_id=${projectId}`
+        ).then((j) => j.issues || [])
+    );
+  },
+
+  getProjectAssignees(
+    teamId: number,
+    issueKeys: number[]
+  ): Promise<Record<number, BugasuraUser[]>> {
+    if (issueKeys.length === 0) return Promise.resolve({});
+    return callViaWsOrHttp<Record<number, BugasuraUser[]>>(
+      'issues.assignees.batch',
+      { team_id: teamId, issue_keys: issueKeys },
+      () =>
+        requestJson<{ assigneesByIssue?: Record<number, BugasuraUser[]> }>(
+          `/api/bugasura/project-assignees?team_id=${teamId}&issue_keys=${issueKeys.join(',')}`
+        ).then((j) => j.assigneesByIssue || {}),
+      18_000
+    );
+  },
+
+  getSprints(teamId: number, projectId: number): Promise<BugasuraSprint[]> {
+    return callViaWsOrHttp<BugasuraSprint[]>(
+      'sprints.list',
+      { team_id: teamId, project_id: projectId },
+      () =>
+        requestJson<{ sprints?: BugasuraSprint[] }>(
+          `/api/bugasura/sprints?team_id=${teamId}&project_id=${projectId}`
+        ).then((j) => j.sprints || [])
+    );
+  },
+
+  getMembers(teamId: number, projectId: number): Promise<MembersData> {
+    return callViaWsOrHttp<MembersData>(
+      'members.list',
+      { team_id: teamId, project_id: projectId },
+      () =>
+        requestJson<Partial<MembersData>>(
+          `/api/bugasura/members?team_id=${teamId}&project_id=${projectId}`
+        ).then((j) => ({
+          members: j.members || [],
+          teamMembers: j.teamMembers || [],
+        }))
+    );
+  },
+
+  getFolders(teamId: number, projectId: number): Promise<BugasuraFolder[]> {
+    return callViaWsOrHttp<BugasuraFolder[]>(
+      'folders.list',
+      { team_id: teamId, project_id: projectId },
+      () =>
+        requestJson<{ folders?: BugasuraFolder[] }>(
+          `/api/bugasura/folders?team_id=${teamId}&project_id=${projectId}`
+        ).then((j) => j.folders || [])
+    );
+  },
+
+  // --- Backwards-compatible combined loaders ---
 
   getWorkspace(teamId?: number | null): Promise<WorkspaceData> {
     const query = teamId ? `?team_id=${teamId}` : '';
